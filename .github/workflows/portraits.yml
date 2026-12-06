@@ -27,7 +27,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Reuse a previously built tool
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: bin/sdgen
+          key: sdgen-${{ hashFiles('imagegen/build.gradle.kts', 'tools/portraits/main.cpp', 'tools/portraits/CMakeLists.txt') }}
       - name: Build portrait tool (stable-diffusion.cpp, portable AVX2)
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get install -y ninja-build > /dev/null
           SD=$RUNNER_TEMP/sd
