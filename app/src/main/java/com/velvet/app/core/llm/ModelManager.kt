@@ -1,0 +1,213 @@
+package com.velvet.app.core.llm
+
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.PowerManager
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.velvet.app.core.data.repo.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class DownloadProgress(val state: WorkInfo.State, val downloaded: Long, val total: Long, val error: String?) {
+    val fraction: Float get() = if (total > 0) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
+}
+
+/**
+ * Owns model files and the engine lifecycle: tier recommendation, download, import, delete,
+ * load on demand, unload after 5 min in background or on memory pressure, thermal fallback.
+ */
+@Singleton
+class ModelManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val engine: LlmEngine,
+    private val settings: SettingsRepository,
+) : DefaultLifecycleObserver, ComponentCallbacks2 {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var unloadJob: Job? = null
+    private val workManager get() = WorkManager.getInstance(context)
+
+    private val _thermalWarning = MutableStateFlow(false)
+    val thermalWarning: StateFlow<Boolean> = _thermalWarning.asStateFlow()
+    private var thermalWarned = false
+
+    val device: DeviceInfo by lazy { DeviceInfo.read(context) }
+    val catalog get() = ModelCatalog.load(context)
+    val modelsDir: File get() = File(context.filesDir, "models").apply { mkdirs() }
+
+    fun init() {
+        ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+        context.registerComponentCallbacks(this)
+    }
+
+    fun spec(id: String): ModelSpec? = catalog.chat.firstOrNull { it.id == id } ?: catalog.embedding?.takeIf { it.id == id }
+    fun fileFor(spec: ModelSpec) = File(modelsDir, spec.fileName)
+    fun isInstalled(spec: ModelSpec) = fileFor(spec).let { it.exists() && it.length() > 0 }
+
+    suspend fun hasChatModel(): Boolean {
+        val p = settings.current().modelPath
+        return p.isNotBlank() && File(p).exists()
+    }
+
+    // ------------------------------------------------------------------ download
+    fun startDownload(spec: ModelSpec, wifiOnly: Boolean, urlOverride: String? = null) {
+        val req = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+            .setInputData(workDataOf(
+                ModelDownloadWorker.KEY_ID to spec.id,
+                ModelDownloadWorker.KEY_URL to (urlOverride?.takeIf { it.isNotBlank() } ?: spec.url),
+                ModelDownloadWorker.KEY_FILE to fileFor(spec).absolutePath,
+                ModelDownloadWorker.KEY_SHA to spec.sha256,
+                ModelDownloadWorker.KEY_SIZE to spec.sizeBytes,
+            ))
+            .setConstraints(Constraints.Builder()
+                .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                .setRequiresStorageNotLow(true)
+                .build())
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .addTag(ModelDownloadWorker.TAG)
+            .build()
+        workManager.enqueueUniqueWork(workName(spec.id), ExistingWorkPolicy.KEEP, req)
+    }
+
+    /** Pause = cancel the worker; the partial file stays and the next start resumes it. */
+    fun pauseDownload(spec: ModelSpec) = workManager.cancelUniqueWork(workName(spec.id))
+
+    fun progress(spec: ModelSpec): Flow<DownloadProgress?> =
+        workManager.getWorkInfosForUniqueWorkFlow(workName(spec.id)).map { list ->
+            val info = list.lastOrNull() ?: return@map null
+            val data = if (info.state.isFinished) info.outputData else info.progress
+            val part = File(fileFor(spec).absolutePath + ".part")
+            DownloadProgress(
+                info.state,
+                data.getLong(ModelDownloadWorker.KEY_DONE, if (part.exists()) part.length() else 0),
+                data.getLong(ModelDownloadWorker.KEY_TOTAL, spec.sizeBytes),
+                data.getString(ModelDownloadWorker.KEY_ERROR),
+            )
+        }
+
+    private fun workName(id: String) = "model-download-$id"
+
+    suspend fun activate(spec: ModelSpec) {
+        if (spec.id == catalog.embedding?.id) settings.setEmbedModel(fileFor(spec).absolutePath)
+        else {
+            settings.setModel(spec.id, fileFor(spec).absolutePath)
+            engine.unload()
+        }
+    }
+
+    suspend fun delete(spec: ModelSpec) {
+        pauseDownload(spec)
+        val f = fileFor(spec)
+        val s = settings.current()
+        if (s.modelPath == f.absolutePath) {
+            engine.unload()
+            settings.setModel("", "")
+        }
+        if (s.embedModelPath == f.absolutePath) settings.setEmbedModel("")
+        f.delete()
+        File(f.absolutePath + ".part").delete()
+    }
+
+    /** Advanced: import a GGUF picked with the system file picker. */
+    suspend fun importGguf(uri: Uri, onProgress: (Long) -> Unit = {}): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val out = File(modelsDir, "imported-${System.currentTimeMillis()}.gguf")
+            context.contentResolver.openInputStream(uri)!!.use { input ->
+                val magic = ByteArray(4)
+                require(input.read(magic) == 4 && String(magic) == "GGUF") { "This is not a GGUF model file" }
+                out.outputStream().use { o ->
+                    o.write(magic)
+                    val buf = ByteArray(1 shl 20)
+                    var total = 4L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        o.write(buf, 0, n)
+                        total += n
+                        onProgress(total)
+                    }
+                }
+            }
+            settings.setModel("imported", out.absolutePath)
+            engine.unload()
+            out
+        }
+    }
+
+    fun storageUsedBytes(): Long = modelsDir.listFiles()?.sumOf { it.length() } ?: 0
+
+    // ------------------------------------------------------------------ engine lifecycle
+    suspend fun ensureLoaded(): Boolean {
+        unloadJob?.cancel()
+        val s = settings.current()
+        if (s.modelPath.isBlank() || !File(s.modelPath).exists()) return false
+        val spec = spec(s.modelTier)
+        var ctx = if (s.contextOverride > 0) s.contextOverride else spec?.contextLength ?: 4096
+        if (isThrottling()) {
+            ctx = (ctx / 2).coerceAtLeast(2048)
+            if (!thermalWarned) { thermalWarned = true; _thermalWarning.value = true }
+        }
+        val threads = if (s.threads > 0) s.threads else device.recommendedThreads()
+        val ready = engine.state.value as? EngineState.Ready
+        if (ready != null && ready.modelPath == s.modelPath && ready.contextLength == ctx) return true
+        return runCatching { engine.load(LoadConfig(s.modelPath, ctx, threads)); true }.getOrDefault(false)
+    }
+
+    fun dismissThermalWarning() { _thermalWarning.value = false }
+
+    private fun isThrottling(): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+    }
+
+    override fun onStop(owner: LifecycleOwner) {
+        unloadJob?.cancel()
+        unloadJob = scope.launch {
+            delay(5 * 60_000L)
+            engine.unload()
+        }
+    }
+
+    override fun onStart(owner: LifecycleOwner) {
+        unloadJob?.cancel()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() {
+        scope.launch { engine.unload() }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL && level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            scope.launch { engine.unload() }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) = Unit
+}

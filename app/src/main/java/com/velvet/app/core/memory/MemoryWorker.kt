@@ -1,0 +1,126 @@
+package com.velvet.app.core.memory
+
+import android.content.Context
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.velvet.app.core.data.repo.ChatRepository
+import com.velvet.app.core.data.repo.CharacterRepository
+import com.velvet.app.core.data.repo.SettingsRepository
+import com.velvet.app.core.llm.LlmEngine
+import com.velvet.app.core.llm.ReplyGenerator
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+import java.util.concurrent.TimeUnit
+
+@Serializable
+private data class ExtractedFact(
+    val text: String = "",
+    val type: String = "fact",
+    val importance: Int = 3,
+    val when_: String? = null,
+)
+
+/**
+ * Background memory maintenance for one character:
+ *  - extracts new facts from recent messages as JSON (every 10 messages or 5 idle minutes)
+ *  - summarizes old messages into the rolling summary when the chat outgrows the context
+ */
+@HiltWorker
+class MemoryWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val chats: ChatRepository,
+    private val memories: MemoryRepository,
+    private val generator: ReplyGenerator,
+    private val characters: CharacterRepository,
+    private val engine: LlmEngine,
+    private val settings: SettingsRepository,
+) : CoroutineWorker(context, params) {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
+
+    override suspend fun doWork(): Result {
+        val cid = inputData.getString(KEY_CID) ?: return Result.failure()
+        val persona = characters.get(cid) ?: return Result.failure()
+        return runCatching {
+            extract(cid, persona.name)
+            summarize(cid, persona.name)
+            Result.success()
+        }.getOrElse { if (runAttemptCount < 2) Result.retry() else Result.failure() }
+    }
+
+    private suspend fun extract(cid: String, name: String) {
+        val state = chats.state(cid)
+        val recent = chats.after(cid, state.lastExtractedId).takeLast(24)
+        if (recent.isEmpty()) return
+        val transcript = recent.joinToString("\n") { (if (it.fromUser) "Him: " else "$name: ") + it.text }
+        val today = LocalDate.now()
+        val system = "You extract long-term memories for $name about the man she chats with. Output ONLY a JSON array, no other text. " +
+            "Each item: {\"text\": short third-person fact about him or the relationship, written from $name's view (e.g. \"He has an exam on Friday\", \"He likes when I call him jaan\"), " +
+            "\"type\": one of fact|event|preference|feeling, \"importance\": 1-5, \"when_\": ISO date YYYY-MM-DD if it is a future dated event else null}. " +
+            "Today is $today (${today.dayOfWeek}). Only include things worth remembering for days or weeks. Return [] if nothing new. Never include anything about minors."
+        val raw = generator.complete(system, transcript, maxTokens = 350)
+        val arr = raw.substringAfter("[", "").substringBeforeLast("]", "")
+        if (arr.isBlank()) { chats.updateState(cid) { it.copy(lastExtractedId = recent.last().id, messagesSinceExtraction = 0) }; return }
+        val facts = runCatching { json.decodeFromString(ListSerializer(ExtractedFact.serializer()), "[$arr]") }.getOrDefault(emptyList())
+        for (f in facts.take(8)) {
+            if (f.text.isBlank()) continue
+            val follow = f.when_?.let { runCatching { LocalDate.parse(it.take(10)).plusDays(1).toEpochDay() }.getOrNull() }
+                ?: guessFollowUp(f.text, today)
+            memories.add(cid, f.text, f.type.lowercase().takeIf { it in TYPES } ?: "fact", f.importance, follow)
+        }
+        chats.updateState(cid) { it.copy(lastExtractedId = recent.last().id, messagesSinceExtraction = 0) }
+    }
+
+    /** "exam on Friday" → follow up the day after. */
+    private fun guessFollowUp(text: String, today: LocalDate): Long? {
+        val t = text.lowercase()
+        if (Regex("\\btomorrow\\b").containsMatchIn(t)) return today.plusDays(2).toEpochDay()
+        DayOfWeek.entries.firstOrNull { t.contains(it.name.lowercase()) }?.let {
+            return today.with(TemporalAdjusters.next(it)).plusDays(1).toEpochDay()
+        }
+        return null
+    }
+
+    private suspend fun summarize(cid: String, name: String) {
+        val total = chats.count(cid)
+        val ctx = engine.contextLength.takeIf { it > 0 } ?: 4096
+        // Keep roughly the last 30 messages verbatim; fold older ones into the summary.
+        if (total < 40) return
+        val state = chats.state(cid)
+        val keepFrom = chats.recent(cid, 30).firstOrNull()?.id ?: return
+        val older = chats.range(cid, state.summarizedUpToId, keepFrom - 1)
+        if (older.size < 10) return
+        val transcript = older.takeLast(80).joinToString("\n") { (if (it.fromUser) "Him: " else "$name: ") + it.text }
+        val system = "Summarize this chat between $name and him in one paragraph (max ${if (ctx >= 6000) 160 else 110} words), " +
+            "from $name's point of view, keeping names, plans, feelings, inside jokes and promises. Merge with the earlier summary. Output only the summary."
+        val user = (if (state.summary.isNotBlank()) "Earlier summary: ${state.summary}\n\n" else "") + transcript
+        val summary = generator.complete(system, user, maxTokens = 260).trim()
+        if (summary.isNotBlank()) chats.updateState(cid) { it.copy(summary = summary, summarizedUpToId = older.last().id) }
+    }
+
+    companion object {
+        const val KEY_CID = "cid"
+        private val TYPES = setOf("fact", "event", "preference", "feeling")
+
+        /** Run soon (after 10 messages) or after 5 idle minutes (each new message resets the timer). */
+        fun schedule(context: Context, cid: String, immediate: Boolean) {
+            val req = OneTimeWorkRequestBuilder<MemoryWorker>()
+                .setInputData(workDataOf(KEY_CID to cid))
+                .setInitialDelay(if (immediate) 20 else 300, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork("memory-$cid", ExistingWorkPolicy.REPLACE, req)
+        }
+    }
+}

@@ -1,0 +1,228 @@
+package com.velvet.app.feature.home
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.velvet.app.core.data.db.ChatPreview
+import com.velvet.app.core.data.db.ConversationStateEntity
+import com.velvet.app.core.data.model.Category
+import com.velvet.app.core.data.model.Persona
+import com.velvet.app.core.data.repo.CharacterRepository
+import com.velvet.app.core.data.repo.ChatRepository
+import com.velvet.app.core.llm.ModelManager
+import com.velvet.app.core.relationship.Availability
+import com.velvet.app.core.relationship.RelationshipEngine
+import com.velvet.app.feature.settings.SettingsScreen
+import com.velvet.app.ui.Avatar
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+
+data class HomeItem(val persona: Persona, val state: ConversationStateEntity?, val availability: Availability)
+
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    characters: CharacterRepository,
+    private val chats: ChatRepository,
+    private val relationship: RelationshipEngine,
+    private val modelManager: ModelManager,
+) : ViewModel() {
+    val items: StateFlow<List<HomeItem>> = combine(characters.visible, chats.observeStates()) { list, states ->
+        val byId = states.associateBy { it.characterId }
+        list.map { HomeItem(it, byId[it.id], relationship.availability(it)) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val previews: StateFlow<List<Pair<HomeItem, ChatPreview>>> = combine(items, chats.previews()) { items, previews ->
+        val byId = items.associateBy { it.persona.id }
+        previews.mapNotNull { p -> byId[p.characterId]?.let { it to p } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    var hasModel by mutableStateOf(true)
+        private set
+
+    fun refreshModel() = viewModelScope.launch { hasModel = modelManager.hasChatModel() }
+    fun toggleFavourite(id: String) = viewModelScope.launch { chats.toggleFavourite(id) }
+}
+
+@Composable
+fun HomeScreen(
+    onOpenCharacter: (String) -> Unit,
+    onOpenChat: (String) -> Unit,
+    onOpenModels: () -> Unit,
+    onOpenUserProfile: () -> Unit,
+    onDataWiped: () -> Unit,
+    vm: HomeViewModel = hiltViewModel(),
+) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(tab) { vm.refreshModel() }
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.People, null) }, label = { Text("Characters") })
+                NavigationBarItem(tab == 1, { tab = 1 }, {
+                    val unread = vm.items.collectAsState().value.sumOf { it.state?.unread ?: 0 }
+                    BadgedBox(badge = { if (unread > 0) Badge { Text("$unread") } }) { Icon(Icons.Default.Chat, null) }
+                }, label = { Text("Chats") })
+                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
+            }
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad)) {
+            when (tab) {
+                0 -> CharactersTab(vm, onOpenCharacter, onOpenModels)
+                1 -> ChatsTab(vm, onOpenChat)
+                else -> SettingsScreen(onOpenModels = onOpenModels, onOpenUserProfile = onOpenUserProfile, onDataWiped = onDataWiped)
+            }
+        }
+    }
+}
+
+private sealed class Filter(val label: String) {
+    data object All : Filter("All")
+    data object Online : Filter("Online now")
+    data object Favourites : Filter("Favourites")
+    data class Cat(val c: Category) : Filter(c.label)
+}
+
+@Composable
+private fun CharactersTab(vm: HomeViewModel, onOpen: (String) -> Unit, onOpenModels: () -> Unit) {
+    val items by vm.items.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var filterIndex by rememberSaveable { mutableIntStateOf(0) }
+    val cats = items.map { it.persona.categoryEnum }.distinct().sortedBy { it.ordinal }
+    val filters = listOf(Filter.All, Filter.Online, Filter.Favourites) + cats.map { Filter.Cat(it) }
+    val filter = filters.getOrElse(filterIndex) { Filter.All }
+    val shown = items.filter { item ->
+        val p = item.persona
+        val matchQ = query.isBlank() || listOf(p.name, p.tagline, p.occupation, p.city).any { it.contains(query, true) }
+        val matchF = when (filter) {
+            Filter.All -> true
+            Filter.Online -> item.availability == Availability.ONLINE
+            Filter.Favourites -> item.state?.favourite == true
+            is Filter.Cat -> p.categoryEnum == filter.c
+        }
+        matchQ && matchF
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Text("Velvet", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
+        if (!vm.hasModel) {
+            Card(Modifier.fillMaxWidth().padding(16.dp, 8.dp).clickable(onClick = onOpenModels),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))) {
+                Text("Download the AI model to start chatting →", Modifier.padding(16.dp), fontWeight = FontWeight.SemiBold)
+            }
+        }
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, null) }, placeholder = { Text("Search characters") },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        ScrollableTabRow(selectedTabIndex = filterIndex.coerceIn(0, filters.lastIndex), edgePadding = 12.dp) {
+            filters.forEachIndexed { i, f -> Tab(selected = i == filterIndex, onClick = { filterIndex = i }, text = { Text(f.label) }) }
+        }
+        if (shown.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(if (filter == Filter.Favourites) "Tap ♥ on a character to add favourites" else "No one here yet",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(160.dp),
+                contentPadding = PaddingValues(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(shown, key = { it.persona.id }) { item -> CharacterCard(item, { onOpen(item.persona.id) }, { vm.toggleFavourite(item.persona.id) }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CharacterCard(item: HomeItem, onClick: () -> Unit, onFav: () -> Unit) {
+    val p = item.persona
+    val accent = Color(p.accent)
+    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Avatar(p, 56.dp, online = item.availability == Availability.ONLINE)
+                Spacer(Modifier.weight(1f))
+                val unread = item.state?.unread ?: 0
+                if (unread > 0) Badge(containerColor = accent) { Text("$unread") }
+                IconButton(onClick = onFav, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Favorite, "Favourite",
+                        tint = if (item.state?.favourite == true) accent else MaterialTheme.colorScheme.outline)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("${p.name}, ${p.age}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.categoryEnum.label, color = accent, style = MaterialTheme.typography.labelMedium)
+            Text(p.tagline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun ChatsTab(vm: HomeViewModel, onOpenChat: (String) -> Unit) {
+    val previews by vm.previews.collectAsState()
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Text("Chats", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
+        if (previews.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No conversations yet. Pick a character to start.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+        val fmt = remember { SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()) }
+        LazyColumn {
+            items(previews, key = { it.first.persona.id }) { (item, preview) ->
+                val unread = item.state?.unread ?: 0
+                ListItem(
+                    modifier = Modifier.clickable { onOpenChat(item.persona.id) },
+                    leadingContent = { Avatar(item.persona, 48.dp, online = item.availability == Availability.ONLINE) },
+                    headlineContent = { Text(item.persona.name, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal) },
+                    supportingContent = {
+                        Text((if (preview.fromUser) "You: " else "") + preview.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    trailingContent = {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(fmt.format(Date(preview.createdAt)), style = MaterialTheme.typography.labelSmall)
+                            if (unread > 0) Badge { Text("$unread") }
+                        }
+                    },
+                )
+            }
+        }
+        }
+    }
+}

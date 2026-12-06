@@ -1,0 +1,151 @@
+name: Build APK
+
+# Run manually: GitHub → Actions → "Build APK" → Run workflow.
+# Produces a signed APK of whatever code is on the chosen branch and attaches it
+# to the run (Artifacts section) and to a GitHub Release.
+on:
+  push:
+    branches: [ccr-dcd7de18-on8bv7]   # TEMP: CI check while developing, removed before handover
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: "Which app to build"
+        type: choice
+        default: full
+        options:
+          - full    # website build, everything incl. adult content (18+)
+          - store   # Play-Store-safe build, companion characters only
+          - both
+      build_type:
+        description: "Build type"
+        type: choice
+        default: release
+        options:
+          - release
+          - debug
+      publish_release:
+        description: "Also publish the APK as a GitHub Release (easy phone download)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      VELVET_VERSION_CODE: ${{ github.run_number }}
+      VELVET_VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK and CMake
+        run: sdkmanager --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+
+      - name: Set up Gradle (with cache)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache llama.cpp source and native build
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/llama.cpp
+            app/.cxx
+          key: native-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts', 'app/src/main/cpp/**') }}
+          restore-keys: native-${{ runner.os }}-
+
+      - name: Prepare signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.VELVET_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.VELVET_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VELVET_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.VELVET_KEY_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/velvet-release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+            {
+              echo "VELVET_KEYSTORE_FILE=$KS"
+              echo "VELVET_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "VELVET_KEY_ALIAS=$KEY_ALIAS"
+              echo "VELVET_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            } >> "$GITHUB_ENV"
+            echo "Using the release key from repository secrets."
+          else
+            echo "::warning::No VELVET_KEYSTORE_BASE64 secret found. Signing with a temporary key: this APK cannot update an install signed with a different key (uninstall first). See README → Signing."
+            keytool -genkeypair -v -keystore "$KS" -storepass temporary -keypass temporary \
+              -alias velvet -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Velvet temporary, O=Velvet, C=IN" > /dev/null 2>&1
+            {
+              echo "VELVET_KEYSTORE_FILE=$KS"
+              echo "VELVET_KEYSTORE_PASSWORD=temporary"
+              echo "VELVET_KEY_ALIAS=velvet"
+              echo "VELVET_KEY_PASSWORD=temporary"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Choose Gradle tasks
+        id: tasks
+        run: |
+          BT="${{ inputs.build_type || 'release' }}"
+          BT_CAP="$(echo "${BT:0:1}" | tr a-z A-Z)${BT:1}"
+          case "${{ inputs.flavor || 'full' }}" in
+            full)  T="assembleFull${BT_CAP}" ;;
+            store) T="assembleStore${BT_CAP}" ;;
+            both)  T="assembleFull${BT_CAP} assembleStore${BT_CAP}" ;;
+          esac
+          echo "tasks=$T" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        run: ./gradlew --no-daemon testFullReleaseUnitTest
+
+      - name: Build APK
+        run: ./gradlew --no-daemon --stacktrace ${{ steps.tasks.outputs.tasks }}
+
+      - name: Collect APKs
+        id: collect
+        run: |
+          mkdir -p dist
+          find app/build/outputs/apk -name "*.apk" | while read f; do
+            flavor=$(echo "$f" | awk -F/ '{print $(NF-2)}')
+            type=$(echo "$f" | awk -F/ '{print $(NF-1)}')
+            cp "$f" "dist/Velvet-${flavor}-${type}-${VELVET_VERSION_NAME}.apk"
+          done
+          ls -la dist
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velvet-${{ env.VELVET_VERSION_NAME }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${VELVET_VERSION_NAME}"
+          gh release create "$TAG" dist/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Velvet ${VELVET_VERSION_NAME}" \
+            --notes "Built from ${{ github.ref_name }} @ ${GITHUB_SHA::7} (flavor: ${{ inputs.flavor }}, ${{ inputs.build_type }}). Download the .apk on your phone and install it."

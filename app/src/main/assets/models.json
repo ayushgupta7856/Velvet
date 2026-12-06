@@ -1,0 +1,52 @@
+{
+  "chat": [
+    {
+      "id": "lite",
+      "tier": "Lite",
+      "title": "Lite · 2B (4–6 GB RAM)",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+      "file_name": "chat-lite-q4_k_m.gguf",
+      "size_bytes": 1300000000,
+      "sha256": "",
+      "context_length": 4096,
+      "min_ram_gb": 4,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "standard",
+      "tier": "Standard",
+      "title": "Standard · 4B (8 GB RAM)",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+      "file_name": "chat-standard-q4_k_m.gguf",
+      "size_bytes": 2500000000,
+      "sha256": "",
+      "context_length": 6144,
+      "min_ram_gb": 7,
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "pro",
+      "tier": "Pro",
+      "title": "Pro · 9B (12 GB+ RAM)",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+      "file_name": "chat-pro-q4_k_m.gguf",
+      "size_bytes": 5500000000,
+      "sha256": "",
+      "context_length": 8192,
+      "min_ram_gb": 11,
+      "license": "Apache-2.0"
+    }
+  ],
+  "embedding": {
+    "id": "embed",
+    "tier": "Embedding",
+    "title": "Memory search model (MiniLM, ~25 MB)",
+    "url": "https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF/resolve/main/all-MiniLM-L6-v2-Q8_0.gguf",
+    "file_name": "embed-minilm-q8_0.gguf",
+    "size_bytes": 25000000,
+    "sha256": "",
+    "context_length": 512,
+    "min_ram_gb": 1,
+    "license": "Apache-2.0"
+  }
+}
