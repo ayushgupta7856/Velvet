@@ -1,6 +1,6 @@
 # PROJECT_CONTEXT
 
-Read this at the start of every session. Brief: `docs/MASTER_PROMPT.md`.
+Read this at the start of every session. Brief: `docs/MASTER_PROMPT.md`. To-do list: `docs/NEXT_STEPS.md`.
 
 ## Architecture
 
