@@ -43,13 +43,15 @@ class ChatRepository @Inject constructor(
     suspend fun addGroupReply(groupId: String, speakerId: String, text: String): Long =
         messages.insert(MessageEntity(characterId = groupId, fromUser = false, text = text, speakerId = speakerId))
 
-    suspend fun addReply(cid: String, text: String, proactive: Boolean = false): Long =
+    suspend fun addReply(cid: String, text: String, proactive: Boolean = false, promptText: String? = null): Long =
         messages.insert(MessageEntity(characterId = cid, fromUser = false, text = text,
-            alternates = json.encodeToString(listSer, listOf(text)), proactive = proactive))
+            alternates = json.encodeToString(listSer, listOf(text)), proactive = proactive, promptText = promptText))
 
-    suspend fun addVoice(cid: String, transcript: String, path: String, durationMs: Long): Long =
+    suspend fun setPromptText(id: Long, text: String?) = messages.setPromptText(id, text)
+
+    suspend fun addVoice(cid: String, transcript: String, path: String, durationMs: Long, promptText: String? = null): Long =
         messages.insert(MessageEntity(characterId = cid, fromUser = false, text = transcript, kind = "voice",
-            mediaPath = path, durationMs = durationMs))
+            mediaPath = path, durationMs = durationMs, promptText = promptText))
 
     suspend fun addImage(cid: String, caption: String, path: String, fromUser: Boolean = false): Long =
         messages.insert(MessageEntity(characterId = cid, fromUser = fromUser, text = caption, kind = "image", mediaPath = path))
@@ -60,16 +62,16 @@ class ChatRepository @Inject constructor(
     /** Adds a new alternate (keeps max 3) and selects it. */
     suspend fun addAlternate(m: MessageEntity, text: String) {
         val list = (alternates(m) + text).takeLast(3)
-        messages.update(m.copy(text = text, alternates = json.encodeToString(listSer, list), selectedAlternate = list.lastIndex))
+        messages.update(m.copy(text = text, alternates = json.encodeToString(listSer, list), selectedAlternate = list.lastIndex, promptText = null))
     }
 
     suspend fun selectAlternate(m: MessageEntity, index: Int) {
         val list = alternates(m)
         val i = index.coerceIn(0, list.lastIndex)
-        messages.update(m.copy(text = list[i], selectedAlternate = i))
+        messages.update(m.copy(text = list[i], selectedAlternate = i, promptText = null))
     }
 
-    suspend fun editText(m: MessageEntity, text: String) = messages.update(m.copy(text = text))
+    suspend fun editText(m: MessageEntity, text: String) = messages.update(m.copy(text = text, promptText = null))
     suspend fun delete(id: Long) = messages.delete(id)
     suspend fun deleteAfter(cid: String, id: Long) = messages.deleteAfter(cid, id)
 

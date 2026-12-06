@@ -126,8 +126,9 @@ fun ModelManagerContent(compact: Boolean, vm: ModelManagerViewModel = hiltViewMo
         Spacer(Modifier.height(16.dp))
         Text("Performance", fontWeight = FontWeight.SemiBold)
         Text(
-            if (stats.tokensPerSecond > 0) "Last reply: ${"%.1f".format(stats.tokensPerSecond)} tokens/s · prompt ${stats.promptMs.toInt()} ms " +
-                "(${stats.reusedTokens}/${stats.promptTokens} tokens reused from cache) · context ${stats.contextLength}"
+            if (stats.tokensPerSecond > 0) "Last reply: ${"%.1f".format(stats.tokensPerSecond)} tokens/s · " +
+                "first word after ${"%.1f".format(stats.firstTokenMs / 1000)} s · reading ${stats.promptTokens - stats.reusedTokens} new tokens took ${"%.1f".format(stats.promptMs / 1000)} s " +
+                "(${stats.reusedTokens}/${stats.promptTokens} reused from cache) · ${stats.generated} tokens written · context ${stats.contextLength}"
             else "Send a message to see speed stats.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

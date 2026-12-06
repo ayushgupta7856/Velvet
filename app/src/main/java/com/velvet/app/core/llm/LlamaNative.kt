@@ -24,6 +24,7 @@ object LlamaNative {
     external fun nativeContextSize(handle: Long): Int
     external fun nativeTokenCount(handle: Long, text: ByteArray): Int
     external fun nativeApplyTemplate(handle: Long, roles: Array<ByteArray>, contents: Array<ByteArray>, addAssistant: Boolean): ByteArray?
+    external fun nativeAssistantPrefix(handle: Long): ByteArray
     external fun nativeStop(handle: Long)
     external fun nativeClearCache(handle: Long)
     external fun nativeGenerate(

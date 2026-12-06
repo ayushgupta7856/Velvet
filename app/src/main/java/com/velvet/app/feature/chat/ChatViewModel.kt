@@ -183,24 +183,23 @@ class ChatViewModel @Inject constructor(
                     "like *giggles*, *moans*, *sighs*. 1-4 sentences. If you speak Hindi or Hinglish, write it in Devanagari script."
             }
             if (voiceNote != null) activity = "recording a voice note…"
-            val res = generator.generate(p, history, listOfNotNull(instruction, voiceNote).joinToString(" ").ifBlank { null }) { partial ->
-                if (partial.isNotEmpty()) typing = false
-                if (voiceNote == null) streaming = partial
-            }
+            // Like a real person texting: show "typing…" until the whole message is ready.
+            val res = generator.generate(p, history, listOfNotNull(instruction, voiceNote).joinToString(" ").ifBlank { null })
             streaming = null
             typing = false
             if (res.followUpIds.isNotEmpty()) memories.markFollowedUp(res.followUpIds)
             if (voiceStyle != null && !res.replacedBySafety) {
                 val clip = voice.speak(p, res.text, voiceStyle, "${id}_${System.currentTimeMillis()}.wav")
                 activity = null
-                chats.addVoice(id, res.text, clip.path, clip.durationMs)
+                chats.addVoice(id, res.text, clip.path, clip.durationMs, promptText = res.promptText)
                 return
             }
             activity = null
             val bubbles = PromptBuilder.splitBubbles(res.text)
             bubbles.forEachIndexed { i, b ->
                 if (i > 0) typingPause(b)
-                chats.addReply(id, b)
+                // The first bubble carries the exact model output for the next prompt; the rest are skipped.
+                chats.addReply(id, b, promptText = if (i == 0) res.promptText else "")
             }
             if (s.quickReplies) suggestQuickReplies(p)
         } catch (e: CancellationException) {
@@ -235,7 +234,7 @@ class ChatViewModel @Inject constructor(
                 chats.addReply(id, safety.deflect(com.velvet.app.core.safety.HardRule.MINORS, p.petNames.firstOrNull()))
                 return
             }
-            chats.addReply(id, caption)
+            chats.addReply(id, caption, promptText = res.promptText)
             photos.send(p, caption = "", scene = scene)
         } catch (e: LlmException) {
             error = e.message
@@ -283,10 +282,7 @@ class ChatViewModel @Inject constructor(
             typing = true
             try {
                 val history = chats.recent(id, 60).takeWhile { it.id < m.id }
-                val res = generator.generate(p, history) { partial ->
-                    if (partial.isNotEmpty()) typing = false
-                    streaming = partial
-                }
+                val res = generator.generate(p, history)
                 chats.addAlternate(chats.get(m.id) ?: m, res.text)
             } catch (e: LlmException) {
                 error = e.message

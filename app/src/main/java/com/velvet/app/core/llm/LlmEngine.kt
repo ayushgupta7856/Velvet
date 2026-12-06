@@ -24,6 +24,8 @@ data class GenerationStats(
     val promptTokens: Int = 0,
     val reusedTokens: Int = 0,
     val contextLength: Int = 0,
+    val firstTokenMs: Float = 0f,
+    val generated: Int = 0,
 )
 
 sealed interface EngineState {
@@ -51,6 +53,8 @@ interface LlmEngine {
     /** Formats the conversation with the model's own chat template. */
     suspend fun formatPrompt(turns: List<ChatTurn>, addAssistantPrefix: Boolean = true): String
     suspend fun countTokens(text: String): Int
+    /** Text the template pre-fills for the assistant (e.g. an empty think block); "" if none. */
+    suspend fun assistantPrefix(): String
 
     /** Streams text chunks. Cancelling the collector stops generation. */
     fun generate(prompt: String, sampling: SamplingSettings): Flow<String>

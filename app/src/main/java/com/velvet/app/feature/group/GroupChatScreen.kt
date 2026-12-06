@@ -103,7 +103,7 @@ class GroupChatViewModel @Inject constructor(
                 for (p in responders(msg)) {
                     typingId = p.id
                     val history = chats.recent(id, 40)
-                    val reply = generator.generateGroup(p, members, history) { streaming = it }
+                    val reply = generator.generateGroup(p, members, history)
                     streaming = null
                     if (reply.isNotBlank()) chats.addGroupReply(id, p.id, reply)
                     delay(400)

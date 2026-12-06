@@ -41,6 +41,9 @@ interface MessageDao {
     @Query("DELETE FROM messages WHERE id = :id")
     suspend fun delete(id: Long)
 
+    @Query("UPDATE messages SET promptText = :text WHERE id = :id")
+    suspend fun setPromptText(id: Long, text: String?)
+
     @Query("DELETE FROM messages WHERE characterId = :cid AND id > :afterId")
     suspend fun deleteAfter(cid: String, afterId: Long)
 

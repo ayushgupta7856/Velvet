@@ -21,6 +21,12 @@ data class MessageEntity(
     val durationMs: Long = 0,
     /** In group chats: which character wrote this reply. */
     val speakerId: String? = null,
+    /**
+     * Exact text used for this message in the model prompt (user: message + context note;
+     * reply: raw model output). Keeping it stable makes prompts append-only, so the model's
+     * cache is reused and only new words are processed. "" = skip (extra reply bubbles).
+     */
+    val promptText: String? = null,
 ) {
     val isVoice get() = kind == "voice"
     val isImage get() = kind == "image"

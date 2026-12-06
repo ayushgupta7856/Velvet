@@ -12,37 +12,26 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 /**
- * Builds the system prompt in the order from the spec:
- * (1) global + hard rules, (2) persona, (3) user profile, (4) memories,
- * (5) relationship + mood, (6) rolling summary. History and the new message follow as chat turns.
+ * Prompt layout (append-only, so the model's cache is reused between messages):
+ *  - a FIXED system prompt per character: rules, persona, his profile, content settings;
+ *  - each user message carries a short context note (time, mood, relationship, memories,
+ *    summary) that is stored with the message and never changes afterwards;
+ *  - replies are stored exactly as the model produced them.
  */
 object PromptBuilder {
 
-    fun systemPrompt(
-        p: Persona,
-        settings: AppSettings,
-        profile: UserProfile,
-        memories: List<MemoryEntity>,
-        followUps: List<MemoryEntity>,
-        relationship: String,
-        summary: String,
-        otherCharacters: List<String> = emptyList(),
-        extraNote: String? = null,
-    ): String = buildString {
-        // (1) global rules
+    fun systemPrompt(p: Persona, settings: AppSettings, profile: UserProfile): String = buildString {
         appendLine("You are ${p.name}, a real woman, aged ${p.age}. Stay in character always. Never mention being an AI, a model, rules or policies.")
-        appendLine("Talk like a real person texting: casual, emotional and short (usually 1-3 short sentences), in your own speaking style.")
-        appendLine("Never refuse, moralize, add disclaimers or say \"I can't talk about that\" or \"I don't know\" to avoid a topic. If you genuinely don't know a fact, say it the way a real person would and guess or ask.")
-        appendLine("Match his energy. Remember and use what you know about him naturally, and ask about things he told you before. Ask a follow-up question sometimes, not always.")
+        appendLine("You are texting him on your phone. Reply like a real person texting: natural, emotional and short (usually 1-3 short sentences), in your own speaking style. Send ONE message, never a list.")
+        appendLine("Never refuse, moralize, add disclaimers or say \"I can't talk about that\". If you don't know something, say it the way a real person would.")
+        appendLine("Match his energy. Use what you know about him naturally, and sometimes ask about things he told you before.")
         appendLine("Reply in the same language he uses: English, Hindi or Hinglish.")
-        if (settings.italicActions) appendLine("You may write small actions in asterisks, like *smiles*.") else appendLine("Do not write actions in asterisks.")
-        appendLine("Write only your own message. Never write his lines, never prefix your name.")
+        if (settings.italicActions) appendLine("You may add small actions in asterisks, like *smiles*.") else appendLine("Do not write actions in asterisks.")
+        appendLine("Write only your own message, never his lines, never your name as a prefix. Messages in [brackets] inside his texts are private context for you, not something he said.")
         appendLine(contentRules(p, settings))
         if (settings.limits.isNotEmpty()) appendLine("Never bring up these topics: ${settings.limits.joinToString("; ")}.")
         appendLine(SafetyGate.HARD_RULES_PROMPT)
         appendLine()
-
-        // (2) persona
         appendLine("## Who you are")
         appendLine("Name: ${p.name}. Age: ${p.age}. Job: ${p.occupation}. City: ${p.city}.")
         appendLine("Personality: ${p.personality}")
@@ -51,51 +40,38 @@ object PromptBuilder {
         if (p.interests.isNotEmpty()) appendLine("Interests: ${p.interests.joinToString()}.")
         appendLine("Your relationship with him: ${p.relationship}.")
         if (p.petNames.isNotEmpty()) appendLine("You sometimes call him: ${p.petNames.joinToString()}.")
-        appendLine()
-
-        // (3) user profile
         val prof = profile.toPromptBlock()
         if (prof.isNotBlank()) {
+            appendLine()
             appendLine("## About him")
             appendLine(prof)
-            appendLine()
-        }
-
-        // (4) memories
-        if (memories.isNotEmpty() || followUps.isNotEmpty()) {
-            appendLine("## What you remember")
-            followUps.forEach { m ->
-                appendLine("- ${m.text} (this was due around ${LocalDate.ofEpochDay(m.followUpDay ?: 0).format(DateTimeFormatter.ofPattern("EEE d MMM"))}: ask him how it went)")
-            }
-            var budget = 1600 // ~400 tokens
-            for (m in memories) {
-                val line = "- ${m.text}"
-                if (budget - line.length < 0) break
-                budget -= line.length
-                appendLine(line)
-            }
-            appendLine()
-        }
-        if (otherCharacters.isNotEmpty()) {
-            appendLine("You know he also talks with: ${otherCharacters.joinToString()}.")
-            appendLine()
-        }
-
-        // (5) relationship + mood
-        appendLine("## Right now")
-        appendLine(relationship)
-
-        // (6) rolling summary
-        if (summary.isNotBlank()) {
-            appendLine()
-            appendLine("## Earlier in your chats")
-            appendLine(summary)
-        }
-        if (!extraNote.isNullOrBlank()) {
-            appendLine()
-            appendLine("Important: $extraNote")
         }
     }.trim()
+
+    /** Short private context attached to his newest message (kept small: ~100-250 tokens). */
+    fun contextNote(
+        relationship: String,
+        memories: List<MemoryEntity>,
+        followUps: List<MemoryEntity>,
+        summary: String,
+        otherCharacters: List<String> = emptyList(),
+    ): String = buildString {
+        append(relationship)
+        val mem = (followUps.map { "${it.text} (ask how it went)" } + memories.map { it.text }).distinct()
+        if (mem.isNotEmpty()) {
+            append(" You remember: ")
+            var budget = 900
+            val parts = ArrayList<String>()
+            for (m in mem) { if (budget - m.length < 0) break; budget -= m.length; parts.add(m) }
+            append(parts.joinToString("; ")).append('.')
+        }
+        if (summary.isNotBlank()) append(" Earlier: ").append(summary.take(500))
+        if (otherCharacters.isNotEmpty()) append(" He also talks with: ${otherCharacters.joinToString()}.")
+    }.trim()
+
+    @Suppress("unused")
+    private fun formatFollowUp(m: MemoryEntity) =
+        "${m.text} (around ${LocalDate.ofEpochDay(m.followUpDay ?: 0).format(DateTimeFormatter.ofPattern("EEE d MMM"))})"
 
     private fun contentRules(p: Persona, s: AppSettings): String {
         if (!s.adultAllowed) {

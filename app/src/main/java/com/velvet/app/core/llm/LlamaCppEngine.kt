@@ -99,6 +99,10 @@ class LlamaCppEngine @Inject constructor(
         if (handle == 0L) text.length / 4 else LlamaNative.nativeTokenCount(handle, text.toByteArray())
     }
 
+    override suspend fun assistantPrefix(): String = withContext(dispatcher) {
+        if (handle == 0L) "" else String(LlamaNative.nativeAssistantPrefix(handle), Charsets.UTF_8)
+    }
+
     override fun generate(prompt: String, sampling: SamplingSettings): Flow<String> = callbackFlow {
         val h = requireHandle()
         var cancelled = false
@@ -113,7 +117,7 @@ class LlamaCppEngine @Inject constructor(
             !cancelled
         }
         val s = LlamaNative.nativeStats(h)
-        _stats.value = GenerationStats(s[0], s[1], s[2].toInt(), s[3].toInt(), s[4].toInt())
+        _stats.value = GenerationStats(s[0], s[1], s[2].toInt(), s[3].toInt(), s[4].toInt(), s.getOrElse(5) { 0f }, s.getOrElse(6) { 0f }.toInt())
         when {
             rc == -3 -> close(LlmException("Prompt too long for the context window"))
             rc < 0 -> close(LlmException("Generation failed ($rc)"))
