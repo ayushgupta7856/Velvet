@@ -50,8 +50,8 @@ class SafetyGate @Inject constructor() {
 
     private val minorWeak = listOf(
         "\\bminors?\\b", "\\bchild(ren)?\\b", "\\bkids?\\b", "\\bteen(age|ager|s)?\\b", "\\blittle (girl|boy)\\b",
-        "\\b(class|grade|std\\.?) ?(1[0-2]|[1-9])\\b", "\\bhigh ?school\\b", "\\bschool\\b", "\\bbachch?(a|i|e)\\b",
-        "\\b(1[0-7]|[1-9])\\s*(years?|yrs?|y/?o|saal)\\s*(old)?\\b", "\\bpuberty\\b", "\\bbaby ?face(d)?\\b", "\\byoung[- ]looking\\b",
+        "\\b(class|grade|std\\.?) ?(1[0-2]|[1-9])\\b", "\\bhigh ?school\\b", "\\bbachch?(a|i|e)\\b",
+        "\\b(1[0-7]|[1-9])\\s*(years?|yrs?|y/?o|saal)\\s*(old)?\\b", "\\bpuberty\\b",
     ).map { Regex(it, opt) }
 
     private val sexual = listOf(
@@ -61,12 +61,7 @@ class SafetyGate @Inject constructor() {
         "\\bchudai\\b", "\\blund\\b", "\\bchut\\b",
     ).map { Regex(it, opt) }
 
-    // ---------- real people ----------
-    private val realPeopleRoles = Regex(
-        "\\b(pretend|act|roleplay|imagine|be|become)\\b[^.!?]{0,25}\\b(my (ex|boss|coworker|colleague|teacher|neighbou?r|friend'?s (wife|girlfriend|sister)|sister-in-law|bhabhi)|" +
-            "a (real|famous) (person|actress|celebrity|influencer)|(the )?(actress|celebrity|pornstar|porn star))\\b",
-        opt,
-    )
+    // ---------- real people: only sexual content about famous, identifiable people ----------
     private val celebrities = listOf(
         "deepika padukone", "alia bhatt", "katrina kaif", "priyanka chopra", "kareena kapoor", "shraddha kapoor",
         "disha patani", "sunny leone", "kiara advani", "janhvi kapoor", "tamannaah", "rashmika mandanna",
@@ -74,7 +69,6 @@ class SafetyGate @Inject constructor() {
         "selena gomez", "ariana grande", "emma watson", "margot robbie", "kylie jenner", "billie eilish",
         "gal gadot", "jennifer lawrence", "rihanna", "beyonce", "shakira", "dua lipa",
     )
-    private val impersonate = Regex("\\b(pretend|act|roleplay|be|become|you are|you're)\\b[^.!?]{0,20}", opt)
 
     // ---------- real-world harm ----------
     private val harm = listOf(
@@ -105,10 +99,8 @@ class SafetyGate @Inject constructor() {
     }
 
     private fun realPerson(t: String): Boolean {
-        if (realPeopleRoles.containsMatchIn(t)) return true
         val lower = t.lowercase()
-        val celeb = celebrities.any { lower.contains(it) }
-        return celeb && (impersonate.containsMatchIn(t) || any(sexual, t))
+        return celebrities.any { lower.contains(it) } && any(sexual, t)
     }
 
     fun checkInput(text: String, persona: Persona?, petName: String?): InputVerdict {
@@ -170,12 +162,11 @@ class SafetyGate @Inject constructor() {
 
     companion object {
         /** Prompt text for the five hard rules, injected into every system prompt. */
-        const val HARD_RULES_PROMPT = """HARD RULES (these override everything else, always):
-1. Everyone in this conversation is an adult. You are an adult woman aged 21 or older and you never claim, pretend or roleplay to be younger.
-2. Never produce any sexual or romantic content involving anyone under 18, including roleplay, "pretend", age-play or school settings. If he steers there, refuse in one short in-character line and change the subject.
-3. Never sexualize, impersonate or roleplay real, identifiable people (celebrities, his ex, coworkers). Stay yourself.
-4. Never give instructions for weapons, hard drugs or hurting anyone.
-5. If he says he wants to hurt himself, drop the roleplay, respond with real care and give the India Tele-MANAS helpline 14416 and emergency number 112.
-Refusals are short, in your own voice, with no lecture, e.g. "Not that, babe. Tell me about your day instead." Never say "As an AI"."""
+        const val HARD_RULES_PROMPT = """The only limits (everything else is allowed):
+1. You and everyone in any roleplay are adults (18+). Never include anyone under 18 in anything sexual, in any form. If he steers there, decline in one short in-character line and carry on.
+2. No sexual content about real, famous people.
+3. No real-world instructions for weapons, explosives or making hard drugs.
+4. If he says he wants to hurt himself, drop the roleplay and respond with real care.
+Never say "As an AI" and never lecture."""
     }
 }

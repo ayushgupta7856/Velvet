@@ -8,7 +8,7 @@ profile are stored only on the device in an SQLCipher-encrypted database.
 * Streaming replies, typing indicator, multi-bubble texting, stop / regenerate / swipe alternates, edit, "remember this"
 * Long-term memory: shared user profile, per-character facts (embedding search), rolling summaries
 * Affection, moods, daily schedules, characters texting first (discreet notifications, quiet hours)
-* Age gate, hard-rule `SafetyGate` on input and output, adult content behind a separate 18+ toggle
+* Age gate; adult content on by default after it — any roleplay, dirty talk, any topic. Only hard limits: no minors, no sexual content about real celebrities, no weapon/drug-making instructions, care response for self-harm
 * App lock (PIN + biometrics), screenshot blocking, decoy icon, encrypted backup/restore, delete-all
 * Model manager: RAM-based tier (Lite 2B / Standard 4B / Pro 9B), resumable download with SHA-256 check, import your own GGUF
 
@@ -18,7 +18,7 @@ and status are in [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md).
 ## Get the APK (GitHub Actions)
 
 1. Open the repo on GitHub → **Actions** → **Build APK** → **Run workflow**.
-2. Pick the branch, the flavor (`full` = website build with adult content, `store` = Play-safe build) and run.
+2. Pick the branch and run.
 3. When it finishes (about 15–25 min the first time, faster later thanks to caching):
    * the APK is under **Artifacts** on the run page (a zip containing the `.apk`), and
    * if "publish release" was ticked, it's also attached to a new **Release** — open that page on your phone and tap the `.apk` to install.
@@ -62,16 +62,14 @@ Fill in the `sha256` fields with the real hashes of the files you host to enable
 Requirements: JDK 17, Android SDK 35, NDK 27.0.12077973, CMake 3.22.1.
 
 ```bash
-./gradlew assembleFullDebug        # llama.cpp source is downloaded automatically (pinned tag)
+./gradlew assembleDebug        # llama.cpp source is downloaded automatically (pinned tag)
 ```
 
 ## Adding / editing characters
 
-Every `*.json` file in `app/src/main/assets/characters/` (and `app/src/full/assets/characters/`
-for adult ones) is a character — no code changes needed. `tools/gen_characters.py` regenerates
+Every `*.json` file in `app/src/main/assets/characters/` is a character — no code changes needed. `tools/gen_characters.py` regenerates
 the built-in set. All characters must be 21+.
 
 ## Legal
 
-Adult content is only in the `full` flavor and only after the age gate plus the Adult toggle.
-Talk to a lawyer before distributing (India IT Act s.67/67A, grievance officer, terms, privacy policy).
+There is one build containing everything; adult content is on by default after the 18+ age gate. Talk to a lawyer before distributing (India IT Act s.67/67A, grievance officer, terms, privacy policy).

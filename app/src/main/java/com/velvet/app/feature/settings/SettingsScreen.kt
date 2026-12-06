@@ -96,7 +96,7 @@ fun SettingsScreen(
         Nav("Edit your profile", "Name, age, city, interests", onOpenUserProfile)
 
         Header("Content")
-        if (BuildConfig.ADULT_ENABLED) {
+        run {
             Toggle("Adult content", "Explicit characters and conversation (18+)", s.adultContent) { on ->
                 if (on) adultConfirm = true else vm.update { setAdult(false) }
             }
@@ -147,7 +147,7 @@ fun SettingsScreen(
             Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Header("About")
-        Text("Velvet ${BuildConfig.VERSION_NAME} (${BuildConfig.DISTRIBUTION})", Modifier.padding(horizontal = 16.dp))
+        Text("Velvet ${BuildConfig.VERSION_NAME}", Modifier.padding(horizontal = 16.dp))
         Nav("Terms of use", null) { legal = TERMS_TEXT }
         Nav("Privacy policy", null) { legal = PRIVACY_TEXT }
         Nav("Licences", null) { legal = LICENCES }

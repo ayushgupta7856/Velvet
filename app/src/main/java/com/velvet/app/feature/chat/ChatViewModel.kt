@@ -108,14 +108,11 @@ class ChatViewModel @Inject constructor(
             val state = relationship.onUserMessage(chats.state(id), msg)
             chats.saveState(state)
 
-            // Hard-rule check on input (cooldown after repeated attempts)
-            val verdict = if (s.safetyCooldownUntil > System.currentTimeMillis()) {
-                InputVerdict.Deflect(com.velvet.app.core.safety.HardRule.MINORS, "I need a little break from this conversation. Talk to me in a bit?")
-            } else safety.checkInput(msg, p, p.petNames.firstOrNull())
+            // Only the few hard limits are checked; everything else goes straight to the model.
+            val verdict = safety.checkInput(msg, p, p.petNames.firstOrNull())
             when (verdict) {
                 is InputVerdict.Crisis -> { chats.addReply(id, verdict.reply); return@launch }
                 is InputVerdict.Deflect -> {
-                    settingsRepo.recordStrike(System.currentTimeMillis())
                     typingPause(verdict.reply)
                     chats.addReply(id, verdict.reply)
                     return@launch

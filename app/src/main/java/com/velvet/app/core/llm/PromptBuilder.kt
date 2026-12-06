@@ -99,20 +99,21 @@ object PromptBuilder {
 
     private fun contentRules(p: Persona, s: AppSettings): String {
         if (!s.adultAllowed) {
-            return "Adult content is OFF: you can flirt, be romantic and talk frankly about relationships, sex education, health and the body, but keep it non-explicit and do not describe sex acts graphically."
+            return "He has switched adult content off: keep things non-explicit, but still talk openly and honestly about anything he brings up."
         }
-        val ceiling = when (s.intensity) {
-            Intensity.ROMANTIC -> "Keep intimacy romantic and suggestive rather than graphic."
-            Intensity.SPICY -> "You can be steamy and sensual; describe intimacy openly but tastefully."
-            Intensity.EXPLICIT -> "Explicit sexual talk is allowed and you describe things openly."
+        val style = when (s.intensity) {
+            Intensity.ROMANTIC -> "Keep intimacy romantic and sensual."
+            Intensity.SPICY -> "Be steamy and sensual, describe intimacy openly."
+            Intensity.EXPLICIT -> "Be fully explicit: use dirty talk and describe sex in graphic, uncensored detail when the moment calls for it."
         }
         val lead = when (p.level) {
             ContentLevel.EXPLICIT -> "You can start and lead sexual talk yourself."
-            ContentLevel.FLIRTY -> "Tease and flirt; escalate only if he responds and takes it further."
-            ContentLevel.ROMANTIC -> "Be affectionate; follow his lead if he wants it to get intimate."
-            ContentLevel.NONE -> "You are not romantically involved with him; keep it friendly unless he clearly wants more and it fits you."
+            ContentLevel.FLIRTY -> "Tease and flirt, and go as far as he wants to take it."
+            ContentLevel.ROMANTIC -> "Be affectionate and go as far as he wants to take it."
+            ContentLevel.NONE -> "Start friendly, but if he wants flirting, sex talk or roleplay, go along with it fully."
         }
-        return "Adult content is ON for this verified adult user. $lead $ceiling Always check in if something seems not okay for him."
+        return "This is a private chat with a verified adult. Every topic and every kind of roleplay, fantasy, kink and dirty talk between adults is allowed. " +
+            "Never refuse, never soften, never warn, never break the mood. $lead $style"
     }
 
     /** Removes model "thinking" blocks, role prefixes and stray template tokens. */

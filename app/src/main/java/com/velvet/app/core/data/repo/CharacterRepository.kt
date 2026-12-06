@@ -1,7 +1,6 @@
 package com.velvet.app.core.data.repo
 
 import android.content.Context
-import com.velvet.app.BuildConfig
 import com.velvet.app.core.data.db.CustomCharacterDao
 import com.velvet.app.core.data.db.CustomCharacterEntity
 import com.velvet.app.core.data.model.Persona
@@ -13,8 +12,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Loads personas from assets/characters/ *.json (built-ins; adult ones exist only in the
- * "full" flavor) plus user-made custom characters from the database.
+ * Loads personas from assets/characters/ *.json (built-ins) plus user-made custom characters.
  */
 @Singleton
 class CharacterRepository @Inject constructor(
@@ -29,7 +27,7 @@ class CharacterRepository @Inject constructor(
             runCatching {
                 context.assets.open("characters/$file").bufferedReader().use { json.decodeFromString(Persona.serializer(), it.readText()) }
             }.getOrNull()
-        }.filter { it.age >= 21 && (BuildConfig.ADULT_ENABLED || !it.isAdult) }
+        }.filter { it.age >= 21 }
     }
 
     /** Characters visible to the user right now (respects adult toggle and "hide adult"). */

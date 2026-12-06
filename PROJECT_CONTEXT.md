@@ -10,7 +10,7 @@ without code changes because features only talk to `core.*`).
 ```
 app/src/main/
 ├─ cpp/                       velvet_llama.cpp (JNI) + CMakeLists.txt; llama.cpp pinned tag fetched by Gradle (fetchLlamaCpp)
-├─ assets/characters/*.json   30 companion personas (all flavors)
+├─ assets/characters/*.json   all 36 personas (30 companion + 6 adult partners)
 ├─ assets/models.json         model catalog (URLs, sizes, sha256, context per tier)
 └─ java/com/velvet/app/
    ├─ app/                    VelvetApp (Hilt, WorkManager), MainActivity, navigation, theme, DI
@@ -32,11 +32,9 @@ app/src/main/
    ├─ feature/memories        per-character memories (search/edit/pin/delete/forget everything)
    ├─ feature/settings        settings, lock screen, user profile
    └─ feature/modelmanager    tiers, download/pause/resume, import GGUF, perf stats
-app/src/full/assets/characters/  6 adult personas (website build only)
 ```
 
-Flavors: `full` (ADULT_ENABLED=true, website APK) and `store` (adult characters not packaged,
-adult toggle compiled off). CI: `.github/workflows/build.yml` (manual trigger, signed APK, artifact + release).
+Single build (no flavors) — the owner chose one full build with everything. CI: `.github/workflows/build.yml` (manual trigger, signed APK, artifact + release).
 
 ## Key decisions
 
@@ -49,8 +47,10 @@ adult toggle compiled off). CI: `.github/workflows/build.yml` (manual trigger, s
 * **Embeddings**: optional ~25 MB GGUF embedding model; without it a deterministic hashing embedder is used
   (vectors are tagged so the two kinds are never compared).
 * **Age gate** stores only `verified=true` + timestamp, never the DOB.
-* **Safety**: prompt-level hard rules + `SafetyGate` regex/weighted-term classifier on input and output;
-  output failure → regenerate once with a steering note → in-character deflection. 3 strikes → 10-min cooldown.
+* **Content**: no topic filtering for verified adults; adult content + explicit intensity are the defaults.
+  `SafetyGate` only enforces: no minors in sexual content, no sexual content about named celebrities,
+  no weapon/drug-making instructions, crisis care on self-harm. Output that breaks character ("As an AI")
+  is regenerated once. No strike/cooldown.
 * **Model URLs** in `assets/models.json` are best-guess Hugging Face paths for Qwen3.5 GGUFs and have **no sha256 yet**.
 
 ## Status by phase

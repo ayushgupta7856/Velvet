@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Generates the built-in persona JSON files.
 
-Companion characters go to app/src/main/assets/characters (all flavors).
-Adult partners go to app/src/full/assets/characters (website build only), so the
-store build does not contain them at all.
+All characters (companion and adult partners) go to app/src/main/assets/characters.
 
 Edit this table and re-run, or edit/add JSON files directly: the app loads every
 *.json file in the characters folder, no code change needed.

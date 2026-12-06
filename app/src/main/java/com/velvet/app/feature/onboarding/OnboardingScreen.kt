@@ -23,7 +23,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.velvet.app.BuildConfig
 import com.velvet.app.core.data.model.UserProfile
 import com.velvet.app.core.data.repo.Intensity
 import com.velvet.app.feature.modelmanager.ModelManagerContent
@@ -149,7 +148,7 @@ private fun ProfileStep(vm: OnboardingViewModel, next: () -> Unit) {
     ChipGroup(INTERESTS, interests)
     Spacer(Modifier.height(12.dp))
     Text("What are you looking for?", fontWeight = FontWeight.SemiBold)
-    ChipGroup(WANTS.filter { BuildConfig.ADULT_ENABLED || it != "Adult fun" }, wants)
+    ChipGroup(WANTS, wants)
     Spacer(Modifier.height(24.dp))
     Button(
         onClick = {
@@ -178,11 +177,11 @@ fun ChipGroup(options: List<String>, selected: MutableList<String>) {
 
 @Composable
 private fun ContentStep(vm: OnboardingViewModel, next: () -> Unit) {
-    var adult by remember { mutableStateOf(false) }
-    var intensity by remember { mutableStateOf(Intensity.ROMANTIC) }
+    var adult by remember { mutableStateOf(true) }
+    var intensity by remember { mutableStateOf(Intensity.EXPLICIT) }
     Text("Content preferences", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(16.dp))
-    if (BuildConfig.ADULT_ENABLED) {
+    run {
         ListItem(
             headlineContent = { Text("Adult content") },
             supportingContent = { Text("Unlocks adult partners and explicit conversation. You can change this later in Settings.") },
@@ -192,8 +191,6 @@ private fun ContentStep(vm: OnboardingViewModel, next: () -> Unit) {
             Text("Intensity", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
             IntensityPicker(intensity) { intensity = it }
         }
-    } else {
-        Text("This version of Velvet contains companion characters only.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Spacer(Modifier.height(24.dp))
     Button(onClick = { vm.saveContent(adult, intensity); next() }, modifier = Modifier.fillMaxWidth()) { Text("Continue") }

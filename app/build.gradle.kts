@@ -107,22 +107,6 @@ android {
         }
     }
 
-    flavorDimensions += "content"
-    productFlavors {
-        create("full") {
-            dimension = "content"
-            buildConfigField("boolean", "ADULT_ENABLED", "true")
-            buildConfigField("String", "DISTRIBUTION", "\"website\"")
-        }
-        create("store") {
-            dimension = "content"
-            applicationIdSuffix = ".store"
-            versionNameSuffix = "-store"
-            buildConfigField("boolean", "ADULT_ENABLED", "false")
-            buildConfigField("String", "DISTRIBUTION", "\"play\"")
-        }
-    }
-
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")

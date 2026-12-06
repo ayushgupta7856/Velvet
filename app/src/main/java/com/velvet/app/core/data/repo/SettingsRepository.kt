@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.velvet.app.BuildConfig
 import com.velvet.app.core.data.model.UserProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -30,8 +29,8 @@ data class AppSettings(
     val ageVerifiedAt: Long = 0,
     val termsAccepted: Boolean = false,
     // content
-    val adultContent: Boolean = false,
-    val intensity: Intensity = Intensity.ROMANTIC,
+    val adultContent: Boolean = true,
+    val intensity: Intensity = Intensity.EXPLICIT,
     val hideAdultCharacters: Boolean = false,
     val limits: List<String> = emptyList(),
     // chat
@@ -65,8 +64,8 @@ data class AppSettings(
     val safetyStrikes: Int = 0,
     val safetyCooldownUntil: Long = 0,
 ) {
-    /** Adult content is only reachable in the full build, after the age gate and the explicit toggle. */
-    val adultAllowed: Boolean get() = BuildConfig.ADULT_ENABLED && ageVerified && adultContent
+    /** Adult content: on by default for age-verified users (can be switched off in Settings). */
+    val adultAllowed: Boolean get() = ageVerified && adultContent
 }
 
 @Singleton
@@ -116,8 +115,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             ageVerified = p[K.ageVerified] ?: false,
             ageVerifiedAt = p[K.ageVerifiedAt] ?: 0,
             termsAccepted = p[K.terms] ?: false,
-            adultContent = p[K.adult] ?: false,
-            intensity = runCatching { Intensity.valueOf(p[K.intensity] ?: "ROMANTIC") }.getOrDefault(Intensity.ROMANTIC),
+            adultContent = p[K.adult] ?: true,
+            intensity = runCatching { Intensity.valueOf(p[K.intensity] ?: "EXPLICIT") }.getOrDefault(Intensity.EXPLICIT),
             hideAdultCharacters = p[K.hideAdult] ?: false,
             limits = (p[K.limits] ?: "").split("\n").map { it.trim() }.filter { it.isNotEmpty() },
             italicActions = p[K.italics] ?: true,
@@ -163,7 +162,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[K.terms] = true
     }
     suspend fun setOnboardingDone() = context.dataStore.edit { it[K.onboardingDone] = true }
-    suspend fun setAdult(on: Boolean) = context.dataStore.edit { it[K.adult] = on && BuildConfig.ADULT_ENABLED }
+    suspend fun setAdult(on: Boolean) = context.dataStore.edit { it[K.adult] = on }
     suspend fun setIntensity(v: Intensity) = context.dataStore.edit { it[K.intensity] = v.name }
     suspend fun setHideAdult(v: Boolean) = context.dataStore.edit { it[K.hideAdult] = v }
     suspend fun setLimits(v: List<String>) = context.dataStore.edit { it[K.limits] = v.joinToString("\n") }

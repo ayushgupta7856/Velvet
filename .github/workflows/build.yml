@@ -8,14 +8,6 @@ on:
     branches: [ccr-dcd7de18-on8bv7]   # TEMP: CI check while developing, removed before handover
   workflow_dispatch:
     inputs:
-      flavor:
-        description: "Which app to build"
-        type: choice
-        default: full
-        options:
-          - full    # website build, everything incl. adult content (18+)
-          - store   # Play-Store-safe build, companion characters only
-          - both
       build_type:
         description: "Build type"
         type: choice
@@ -107,16 +99,10 @@ jobs:
         id: tasks
         run: |
           BT="${{ inputs.build_type || 'release' }}"
-          BT_CAP="$(echo "${BT:0:1}" | tr a-z A-Z)${BT:1}"
-          case "${{ inputs.flavor || 'full' }}" in
-            full)  T="assembleFull${BT_CAP}" ;;
-            store) T="assembleStore${BT_CAP}" ;;
-            both)  T="assembleFull${BT_CAP} assembleStore${BT_CAP}" ;;
-          esac
-          echo "tasks=$T" >> "$GITHUB_OUTPUT"
+          echo "tasks=assemble$(echo "${BT:0:1}" | tr a-z A-Z)${BT:1}" >> "$GITHUB_OUTPUT"
 
       - name: Run unit tests
-        run: ./gradlew --no-daemon testFullReleaseUnitTest
+        run: ./gradlew --no-daemon testReleaseUnitTest
 
       - name: Build APK
         run: ./gradlew --no-daemon --stacktrace ${{ steps.tasks.outputs.tasks }}
@@ -126,9 +112,8 @@ jobs:
         run: |
           mkdir -p dist
           find app/build/outputs/apk -name "*.apk" | while read f; do
-            flavor=$(echo "$f" | awk -F/ '{print $(NF-2)}')
             type=$(echo "$f" | awk -F/ '{print $(NF-1)}')
-            cp "$f" "dist/Velvet-${flavor}-${type}-${VELVET_VERSION_NAME}.apk"
+            cp "$f" "dist/Velvet-${type}-${VELVET_VERSION_NAME}.apk"
           done
           ls -la dist
           for apk in dist/*.apk; do
@@ -155,4 +140,4 @@ jobs:
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "Velvet ${VELVET_VERSION_NAME}" \
-            --notes "Built from ${{ github.ref_name }} @ ${GITHUB_SHA::7} (flavor: ${{ inputs.flavor }}, ${{ inputs.build_type }}). Download the .apk on your phone and install it."
+            --notes "Built from ${{ github.ref_name }} @ ${GITHUB_SHA::7} (${{ inputs.build_type }}). Download the .apk on your phone and install it."
