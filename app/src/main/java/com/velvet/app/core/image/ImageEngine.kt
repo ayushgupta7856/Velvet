@@ -63,14 +63,14 @@ class ImageEngine @Inject constructor(
         val cleanScene = scene.replace(Regex("\\b(girl|teen\\w*|young|little|petite girl|kid\\w*|child\\w*|school\\w*|minor\\w*|loli\\w*)\\b", RegexOption.IGNORE_CASE), "")
         // Pictures always show a clearly adult woman (at least 22 in looks), whatever her stated age.
         val imgAge = maxOf(p.age, 22)
-        val prompt = "RAW photo, candid photo of a beautiful $imgAge year old adult woman, $look, $cleanScene, " +
-            "natural skin texture, visible skin pores, natural imperfections, realistic eyes, natural hair strands, " +
-            "shot on iPhone 15, natural lighting, slight film grain, unedited, real photo"
+        val prompt = "RAW photo of a gorgeous $imgAge year old adult woman, $look, $cleanScene, " +
+            "beautiful glamorous face, professional makeup, smooth flawless glowing skin, soft beauty retouch, " +
+            "detailed beautiful eyes, long eyelashes, natural hair strands, well lit, bright exposure, " +
+            "vibrant natural colors, sharp focus, realistic photo, shot on Canon EOS R5, 50mm lens"
         val negative = buildString {
             append("(child, children, kid, teen, teenager, underage, minor, young girl, childlike face, loli:1.5), school uniform, flat chest, ")
-            append("ugly, old, wrinkles, double chin, ")
-            append("airbrushed, overly smooth skin, beauty filter, cgi, 3d render, digital art, cartoon, anime, painting, illustration, ")
-            append("doll, plastic skin, waxy skin, oversaturated, hdr, glamour retouching, perfect symmetrical face, ")
+            append("(dark, underexposed, gloomy:1.2), ugly, plain, old, wrinkles, acne, blemishes, double chin, ")
+            append("cgi, 3d render, digital art, cartoon, anime, painting, illustration, doll, plastic skin, waxy skin, oversaturated, ")
             append("deformed, bad anatomy, extra fingers, extra limbs, missing fingers, mutated hands, disfigured face, ")
             append("blurry, lowres, watermark, text, logo, frame, man, male")
             if (!explicitAllowed) append(", (nude, naked, topless, nipples, genitals, nsfw:1.6)")

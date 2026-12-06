@@ -2,7 +2,7 @@ name: Generate character portraits
 
 # Renders one portrait per character with the same engine (stable-diffusion.cpp), model,
 # sampler, guidance and seed the app uses on the phone, then commits them to
-# app/src/main/assets/portraits/. The work is split over 14 parallel machines.
+# app/src/main/assets/portraits/. The work is split over 18 parallel machines.
 # Run it again after adding characters or changing their "appearance", then run Build APK.
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ permissions:
   contents: write
 
 env:
-  SHARDS: 14
+  SHARDS: 18
 
 jobs:
   tool:
@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
