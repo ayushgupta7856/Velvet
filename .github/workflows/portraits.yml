@@ -99,8 +99,8 @@ jobs:
           chmod +x bin/sdgen
           M=$(python3 -c "import json;print(json.load(open('app/src/main/assets/models.json'))['image']['file_name'])")
           L=$(python3 -c "import json;print(json.load(open('app/src/main/assets/models.json'))['image_lora']['file_name'])")
-          # Same as the app's fast path: LCM-LoRA, 8 steps, guidance 2.0 (negative prompt active), 512x640
-          bin/sdgen $RUNNER_TEMP/$M $RUNNER_TEMP/$L 512 640 8 2.0 lcm $(nproc) < $RUNNER_TEMP/jobs.tsv
+          # Full-quality mode for portraits: no LCM add-on, DPM++ 2M, 28 steps, guidance 4.5, 512x768
+          bin/sdgen $RUNNER_TEMP/$M "" 512 768 28 4.5 "dpm++2m" $(nproc) < $RUNNER_TEMP/jobs.tsv
       - name: Convert to WebP
         run: |
           mkdir -p webp
