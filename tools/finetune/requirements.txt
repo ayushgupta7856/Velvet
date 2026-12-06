@@ -1,0 +1,9 @@
+openai>=1.40
+tqdm
+unsloth
+trl>=0.11
+peft
+datasets
+transformers
+accelerate
+bitsandbytes

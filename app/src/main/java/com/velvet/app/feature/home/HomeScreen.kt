@@ -29,6 +29,8 @@ import androidx.lifecycle.viewModelScope
 import com.velvet.app.core.data.db.ChatPreview
 import com.velvet.app.core.data.db.ConversationStateEntity
 import com.velvet.app.core.data.db.GroupDao
+import com.velvet.app.core.update.UpdateChecker
+import androidx.compose.ui.platform.LocalUriHandler
 import com.velvet.app.core.data.db.GroupEntity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -67,7 +69,13 @@ class HomeViewModel @Inject constructor(
     private val relationship: RelationshipEngine,
     private val modelManager: ModelManager,
     private val groupDao: GroupDao,
+    private val updates: UpdateChecker,
 ) : ViewModel() {
+    var update by mutableStateOf<UpdateChecker.UpdateInfo?>(null)
+        private set
+    init { viewModelScope.launch { update = updates.check() } }
+    fun dismissUpdate() { update = null }
+
     val groups: StateFlow<List<GroupEntity>> = groupDao.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun createGroup(name: String, ids: List<String>, open: (String) -> Unit) = viewModelScope.launch {
@@ -161,6 +169,12 @@ private fun CharactersTab(vm: HomeViewModel, onOpen: (String) -> Unit, onOpenMod
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text("Velvet", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
+        vm.update?.let { u ->
+            val uri = LocalUriHandler.current
+            Card(Modifier.fillMaxWidth().padding(16.dp, 8.dp).clickable { uri.openUri(u.url); vm.dismissUpdate() }) {
+                Text("Update available: ${u.versionName}. Tap to download. ${u.notes}", Modifier.padding(16.dp), fontWeight = FontWeight.SemiBold)
+            }
+        }
         if (!vm.hasModel) {
             Card(Modifier.fillMaxWidth().padding(16.dp, 8.dp).clickable(onClick = onOpenModels),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))) {

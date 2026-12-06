@@ -61,6 +61,8 @@ data class AppSettings(
     val maxReplyTokens: Int = 220,
     val threads: Int = 0,
     val customModelUrl: String = "",
+    val updateUrl: String = "",
+    val lastUpdateCheck: Long = 0,
     // safety
     val safetyStrikes: Int = 0,
     val safetyCooldownUntil: Long = 0,
@@ -106,6 +108,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val maxTokens = intPreferencesKey("max_tokens")
         val threads = intPreferencesKey("threads")
         val customUrl = stringPreferencesKey("custom_url")
+        val updateUrl = stringPreferencesKey("update_url")
+        val lastUpdate = longPreferencesKey("last_update")
         val strikes = intPreferencesKey("strikes")
         val cooldown = longPreferencesKey("cooldown")
         val profile = stringPreferencesKey("profile")
@@ -145,6 +149,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             maxReplyTokens = p[K.maxTokens] ?: 220,
             threads = p[K.threads] ?: 0,
             customModelUrl = p[K.customUrl] ?: "",
+            updateUrl = p[K.updateUrl] ?: "",
+            lastUpdateCheck = p[K.lastUpdate] ?: 0,
             safetyStrikes = p[K.strikes] ?: 0,
             safetyCooldownUntil = p[K.cooldown] ?: 0,
         )
@@ -193,6 +199,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setTemperatureOffset(v: Float) = context.dataStore.edit { it[K.tempOffset] = v }
     suspend fun setMaxTokens(v: Int) = context.dataStore.edit { it[K.maxTokens] = v }
     suspend fun setThreads(v: Int) = context.dataStore.edit { it[K.threads] = v }
+    suspend fun setUpdateUrl(v: String) = context.dataStore.edit { it[K.updateUrl] = v.trim() }
+    suspend fun setLastUpdateCheck(v: Long) = context.dataStore.edit { it[K.lastUpdate] = v }
     suspend fun setCustomUrl(v: String) = context.dataStore.edit { it[K.customUrl] = v }
     suspend fun recordStrike(now: Long) = context.dataStore.edit {
         val n = (it[K.strikes] ?: 0) + 1

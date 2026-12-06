@@ -152,6 +152,10 @@ fun SettingsScreen(
         Nav("Terms of use", null) { legal = TERMS_TEXT }
         Nav("Privacy policy", null) { legal = PRIVACY_TEXT }
         Nav("Licences", null) { legal = LICENCES }
+        var updateUrl by remember(s.updateUrl) { mutableStateOf(s.updateUrl) }
+        OutlinedTextField(updateUrl, { updateUrl = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
+            label = { Text("Update check URL (optional, https)") })
+        TextButton(onClick = { vm.update { setUpdateUrl(updateUrl) } }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Save update URL") }
         Spacer(Modifier.height(32.dp))
     }
 
