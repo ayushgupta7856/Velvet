@@ -4,8 +4,6 @@ name: Build APK
 # Produces a signed APK of whatever code is on the chosen branch and attaches it
 # to the run (Artifacts section) and to a GitHub Release.
 on:
-  push:
-    branches: [ccr-dcd7de18-on8bv7]   # TEMP: CI check while developing, removed before handover
   workflow_dispatch:
     inputs:
       build_type:

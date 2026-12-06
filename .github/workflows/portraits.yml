@@ -14,9 +14,6 @@ on:
         description: "Re-render every portrait, even existing ones"
         type: boolean
         default: false
-  push:
-    branches: [ccr-dcd7de18-on8bv7]
-    paths: [".github/workflows/portraits.yml", "tools/portraits/**"]
 
 permissions:
   contents: write
