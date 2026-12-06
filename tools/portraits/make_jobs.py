@@ -20,7 +20,7 @@ OUTFIT = {
 }
 for f in sorted(glob.glob(os.path.join(chars, "*.json"))):
     c = json.load(open(f, encoding="utf-8"))
-    scene = f"upper body portrait, looking at camera, soft smile, {OUTFIT.get(c['category'], 'casual clothes')}"
+    scene = f"fully clothed, upper body portrait, looking at camera, soft smile, {OUTFIT.get(c['category'], 'casual clothes')}"
     prompt = (f"RAW photo, amateur smartphone photo, {c['age']} year old adult woman, {c['appearance']}, {scene}, "
               "detailed face, natural skin texture, realistic eyes, sharp focus, soft natural lighting, high quality")
     seed = c["image_seed"] & 0x7FFFFFFF
