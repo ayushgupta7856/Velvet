@@ -62,6 +62,21 @@ Build `tools/portraits` with `-DSD_CUDA=ON`, copy `jobs.tsv` (from `make_jobs.py
 
 ---
 
+### 1.6 HD photos on the phone (optional, 12 GB+ RAM phones)
+
+| | Standard (now) | HD (planned) |
+|---|---|---|
+| Model | Realistic Vision 6, SD 1.5, Q8 GGUF + LCM-LoRA | SDXL realistic **Lightning/Turbo** variant (4–8 steps), Q8 or Q4 GGUF |
+| Download | ~1.9 GB | ~3.5–4 GB (Q8) / ~2–2.5 GB (Q4) |
+| RAM while drawing | ~2.5–3 GB | ~5–7 GB |
+| Phones | 6 GB+ RAM, ARMv8.2 dotprod | 12 GB+ RAM (8 GB at reduced size, slow) |
+| Time per photo | ~1–4 min | ~2–5 min (Lightning, 768×1152) |
+
+How: add `image_hd` (+ no LoRA needed for Lightning) to `models.json`; in `ImageEngine` pick HD when installed and RAM ≥ 11 GB;
+settings for Lightning: sampler `euler` (or `dpm++2m` with `sgm_uniform`), 6 steps, cfg 1.5–2, 768×1152.
+Same SDXL family as the portraits → chat photos match each portrait's face better.
+Verify first with a GitHub test render, then on a real 12 GB phone (time, heat, memory).
+
 ## 2. Signing key (needed so updates install over old versions)
 
 Without it each APK is signed with a throw-away key → uninstall (and lose chats) before every update.
