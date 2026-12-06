@@ -59,7 +59,7 @@ fun CharacterProfileScreen(
             title = {},
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") } },
             actions = {
-                IconButton(onClick = vm::toggleFavourite) {
+                IconButton(onClick = { vm.toggleFavourite() }) {
                     Icon(if (st?.favourite == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favourite")
                 }
             },
@@ -118,7 +118,7 @@ fun CharacterProfileScreen(
                 ListItem(
                     headlineContent = { Text("Messages from ${p.name.substringBefore(' ')}") },
                     supportingContent = { Text("Lets her text you first sometimes") },
-                    trailingContent = { Switch(st?.proactiveEnabled ?: true, vm::setProactive) },
+                    trailingContent = { Switch(st?.proactiveEnabled ?: true, { vm.setProactive(it) }) },
                 )
             }
         }

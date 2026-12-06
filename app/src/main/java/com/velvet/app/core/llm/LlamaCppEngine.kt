@@ -48,7 +48,7 @@ class LlamaCppEngine @Inject constructor(
 
     private fun ensureNative() = LlamaNative.ensureLoaded(context.applicationInfo.nativeLibraryDir)
 
-    override suspend fun load(config: LoadConfig) = mutex.withLock {
+    override suspend fun load(config: LoadConfig): Unit = mutex.withLock {
         withContext(dispatcher) {
             if (handle != 0L && loadedPath == config.path && contextLength == config.contextLength) return@withContext
             if (!File(config.path).exists()) {
@@ -70,10 +70,11 @@ class LlamaCppEngine @Inject constructor(
             loadedPath = config.path
             _state.value = EngineState.Ready(config.path, LlamaNative.nativeContextSize(h))
             Log.i(TAG, "Loaded ${config.path} ctx=${config.contextLength} threads=${config.threads}")
+            Unit
         }
     }
 
-    override suspend fun unload() = mutex.withLock {
+    override suspend fun unload(): Unit = mutex.withLock {
         withContext(dispatcher) {
             if (handle != 0L) {
                 LlamaNative.nativeFree(handle)
@@ -126,7 +127,7 @@ class LlamaCppEngine @Inject constructor(
         if (h != 0L) LlamaNative.nativeStop(h)
     }
 
-    override suspend fun resetCache() = withContext(dispatcher) {
+    override suspend fun resetCache(): Unit = withContext(dispatcher) {
         if (handle != 0L) LlamaNative.nativeClearCache(handle)
     }
 

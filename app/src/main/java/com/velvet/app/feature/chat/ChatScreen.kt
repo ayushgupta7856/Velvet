@@ -151,7 +151,7 @@ fun ChatScreen(
             if (vm.noModel) {
                 Banner("No AI model installed yet. Download one to chat.", "Download", onModels)
             }
-            if (thermal) Banner("Your phone is hot, so replies use a shorter memory for now.", "OK", vm::dismissThermal)
+            if (thermal) Banner("Your phone is hot, so replies use a shorter memory for now.", "OK", { vm.dismissThermal() })
             vm.error?.let { Banner(it, "Dismiss", vm::dismissError) }
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
                 items(shown, key = { it.id }) { m ->

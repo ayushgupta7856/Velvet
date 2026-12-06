@@ -68,7 +68,7 @@ class BackupManager @Inject constructor(
             val plain = try { PasswordCrypto.decrypt(blob, password) } catch (e: Exception) { throw IllegalArgumentException("Wrong password or not a Velvet backup") }
             val b = json.decodeFromString(Backup.serializer(), String(plain))
             db.withTransaction {
-                db.clearAllTables()
+                db.messages().deleteAll(); db.states().deleteAll(); db.memories().deleteAll(); db.customCharacters().deleteAll()
                 db.messages().insertAll(b.messages.map { MessageEntity(it.id, it.c, it.u, it.t, it.alt, it.sel, it.at, it.p) })
                 db.states().upsertAll(b.states.map { ConversationStateEntity(it.c, it.aff, it.mood, it.last, it.lastU, it.sum, it.sumId, favourite = it.fav, proactiveEnabled = it.pro,
                     lastExtractedId = b.messages.filter { m -> m.c == it.c }.maxOfOrNull { m -> m.id } ?: 0) })

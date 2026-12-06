@@ -47,6 +47,9 @@ interface MessageDao {
     @Query("DELETE FROM messages WHERE characterId = :cid")
     suspend fun clear(cid: String)
 
+    @Query("DELETE FROM messages")
+    suspend fun deleteAll()
+
     @Query("SELECT COUNT(*) FROM messages WHERE characterId = :cid")
     suspend fun count(cid: String): Int
 
@@ -86,6 +89,9 @@ interface StateDao {
 
     @Query("DELETE FROM conversation_state WHERE characterId = :cid")
     suspend fun delete(cid: String)
+
+    @Query("DELETE FROM conversation_state")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -116,6 +122,9 @@ interface MemoryDao {
 
     @Query("DELETE FROM memories WHERE characterId = :cid")
     suspend fun clear(cid: String)
+
+    @Query("DELETE FROM memories")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -131,4 +140,7 @@ interface CustomCharacterDao {
 
     @Query("DELETE FROM custom_characters WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("DELETE FROM custom_characters")
+    suspend fun deleteAll()
 }

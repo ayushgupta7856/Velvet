@@ -227,7 +227,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun dismissError() { error = null }
-    fun dismissThermal() = modelManager.dismissThermalWarning()
+    fun dismissThermal() { modelManager.dismissThermalWarning() }
 
     private fun startScenario(i: Int) {
         val p = persona ?: return

@@ -52,7 +52,7 @@ class MainActivity : FragmentActivity() {
                 if (locked) {
                     LockScreen(
                         biometricAvailable = s?.biometricUnlock == true && canUseBiometric(),
-                        onBiometric = ::showBiometric,
+                        onBiometric = { showBiometric() },
                     )
                 } else {
                     val openChar by pendingCharacter.collectAsState()

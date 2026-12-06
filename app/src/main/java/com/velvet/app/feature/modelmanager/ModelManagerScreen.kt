@@ -78,7 +78,7 @@ fun ModelManagerContent(compact: Boolean, vm: ModelManagerViewModel = hiltViewMo
     val stats by vm.stats.collectAsState()
     val settings = s ?: return
     val recommended = vm.device.recommendedTier()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importFile) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importFile(uri) }
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -92,7 +92,7 @@ fun ModelManagerContent(compact: Boolean, vm: ModelManagerViewModel = hiltViewMo
     Spacer(Modifier.height(12.dp))
     ListItem(
         headlineContent = { Text("Download on Wi-Fi only") },
-        trailingContent = { Switch(settings.wifiOnly, vm::setWifiOnly) },
+        trailingContent = { Switch(settings.wifiOnly, { vm.setWifiOnly(it) }) },
     )
 
     vm.specs.forEach { spec ->
