@@ -38,5 +38,10 @@
       "title": "Grocery list",
       "prompt": "We plan a healthy grocery list."
     }
-  ]
+  ],
+  "voice": "af_aoede",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.0,
+  "appearance": "Indian woman with a chin-length bob, friendly eyes, wheatish skin, bright smile",
+  "image_seed": 265031193
 }

@@ -3,7 +3,7 @@
     {
       "id": "lite",
       "tier": "Lite",
-      "title": "Lite · 2B (4–6 GB RAM)",
+      "title": "Lite \u00b7 2B (4\u20136 GB RAM)",
       "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
       "file_name": "chat-lite-q4_k_m.gguf",
       "size_bytes": 1300000000,
@@ -15,7 +15,7 @@
     {
       "id": "standard",
       "tier": "Standard",
-      "title": "Standard · 4B (8 GB RAM)",
+      "title": "Standard \u00b7 4B (8 GB RAM)",
       "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
       "file_name": "chat-standard-q4_k_m.gguf",
       "size_bytes": 2500000000,
@@ -27,7 +27,7 @@
     {
       "id": "pro",
       "tier": "Pro",
-      "title": "Pro · 9B (12 GB+ RAM)",
+      "title": "Pro \u00b7 9B (12 GB+ RAM)",
       "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
       "file_name": "chat-pro-q4_k_m.gguf",
       "size_bytes": 5500000000,
@@ -48,5 +48,19 @@
     "context_length": 512,
     "min_ram_gb": 1,
     "license": "Apache-2.0"
+  },
+  "voice": {
+    "id": "voice",
+    "tier": "Voice",
+    "title": "Voice model (Kokoro, 54 voices incl. Hindi, ~130 MB)",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
+    "file_name": "voice-kokoro-v1_0.tar.bz2",
+    "size_bytes": 132353410,
+    "sha256": "",
+    "context_length": 0,
+    "min_ram_gb": 2,
+    "license": "Apache-2.0",
+    "archive": "tar.bz2",
+    "dir_name": "voice-kokoro"
   }
 }

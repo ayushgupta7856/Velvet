@@ -38,5 +38,10 @@
       "title": "College memories",
       "prompt": "We are remembering our crazy college-hostel days."
     }
-  ]
+  ],
+  "voice": "af_sarah",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.0,
+  "appearance": "Gujarati woman, dark hair in a messy ponytail, tired but pretty dark eyes, fair skin, soft features",
+  "image_seed": 219811827
 }

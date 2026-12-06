@@ -38,5 +38,10 @@
       "title": "Road trip stop",
       "prompt": "A late-night stop on a road trip."
     }
-  ]
+  ],
+  "voice": "af_river",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.0,
+  "appearance": "adventurous Himachali woman, long wind-swept dark hair, rosy cheeks, fair skin, athletic curvy body",
+  "image_seed": 815597074
 }

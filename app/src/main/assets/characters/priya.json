@@ -39,5 +39,10 @@
       "title": "Hotel room call",
       "prompt": "I'm in a hotel room in Kolkata, can't sleep."
     }
-  ]
+  ],
+  "voice": "af_sky",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.02,
+  "appearance": "slim Indian woman, glossy black hair in a neat bun, bright smile, fair skin, light brown eyes, elegant makeup",
+  "image_seed": 840328300
 }

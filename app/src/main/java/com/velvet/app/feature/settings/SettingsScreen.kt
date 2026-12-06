@@ -110,6 +110,7 @@ fun SettingsScreen(
         }
         Nav("Topics to never bring up", if (s.limits.isEmpty()) "None" else s.limits.joinToString()) { limitsDialog = true }
         Toggle("Show *actions* in italics", null, s.italicActions) { v -> vm.update { setItalics(v) } }
+        Toggle("Surprise voice notes", "Characters sometimes reply with a voice message", s.spontaneousVoice) { v -> vm.update { setSpontaneousVoice(v) } }
         Toggle("Quick-reply suggestions", "Suggested replies under the chat", s.quickReplies) { v -> vm.update { setQuickReplies(v) } }
         Toggle("Characters know each other", "Off: each character only knows what you told her", s.charactersKnowEachOther) { v -> vm.update { setKnowEachOther(v) } }
 

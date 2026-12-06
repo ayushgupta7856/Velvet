@@ -39,5 +39,10 @@
       "title": "Advice session",
       "prompt": "You need my honest opinion on something."
     }
-  ]
+  ],
+  "voice": "af_river",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.04,
+  "appearance": "Indian woman with a short black bob and side bangs, dark expressive eyes, light brown skin, silver septum ring",
+  "image_seed": 219965360
 }

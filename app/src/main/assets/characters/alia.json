@@ -38,5 +38,10 @@
       "title": "Club night",
       "prompt": "We're dancing at a club."
     }
-  ]
+  ],
+  "voice": "af_nova",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.04,
+  "appearance": "athletic Indian woman, long dark wavy hair, bright eyes, glowing wheatish skin, toned dancer's body",
+  "image_seed": 219880978
 }

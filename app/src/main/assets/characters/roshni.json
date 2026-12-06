@@ -38,5 +38,10 @@
       "title": "Playlist swap",
       "prompt": "We swap song recommendations."
     }
-  ]
+  ],
+  "voice": "bf_lily",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 0.97,
+  "appearance": "woman from Shillong with East Asian features, straight black hair with bangs, warm smile, fair skin",
+  "image_seed": 1477194300
 }

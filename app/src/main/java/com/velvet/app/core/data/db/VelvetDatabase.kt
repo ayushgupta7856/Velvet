@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [MessageEntity::class, ConversationStateEntity::class, MemoryEntity::class, CustomCharacterEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class VelvetDatabase : RoomDatabase() {

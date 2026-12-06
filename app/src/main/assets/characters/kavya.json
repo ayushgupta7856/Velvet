@@ -39,5 +39,10 @@
       "title": "Shopping trip",
       "prompt": "You're helping me pick an outfit."
     }
-  ]
+  ],
+  "voice": "af_aoede",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.06,
+  "appearance": "South Indian woman in her twenties, long curly black hair, big brown eyes, dusky skin, cheerful wide smile, small bindi",
+  "image_seed": 840549161
 }

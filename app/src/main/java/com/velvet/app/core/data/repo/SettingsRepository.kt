@@ -36,6 +36,7 @@ data class AppSettings(
     // chat
     val italicActions: Boolean = true,
     val quickReplies: Boolean = false,
+    val spontaneousVoice: Boolean = true,
     val charactersKnowEachOther: Boolean = false,
     // notifications
     val proactiveMessages: Boolean = true,
@@ -83,6 +84,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val limits = stringPreferencesKey("limits")
         val italics = booleanPreferencesKey("italics")
         val quickReplies = booleanPreferencesKey("quick_replies")
+        val spontVoice = booleanPreferencesKey("spont_voice")
         val knowEachOther = booleanPreferencesKey("know_each_other")
         val proactive = booleanPreferencesKey("proactive")
         val quietStart = intPreferencesKey("quiet_start")
@@ -121,6 +123,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             limits = (p[K.limits] ?: "").split("\n").map { it.trim() }.filter { it.isNotEmpty() },
             italicActions = p[K.italics] ?: true,
             quickReplies = p[K.quickReplies] ?: false,
+            spontaneousVoice = p[K.spontVoice] ?: true,
             charactersKnowEachOther = p[K.knowEachOther] ?: false,
             proactiveMessages = p[K.proactive] ?: true,
             quietStart = p[K.quietStart] ?: 23,
@@ -168,6 +171,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setLimits(v: List<String>) = context.dataStore.edit { it[K.limits] = v.joinToString("\n") }
     suspend fun setItalics(v: Boolean) = context.dataStore.edit { it[K.italics] = v }
     suspend fun setQuickReplies(v: Boolean) = context.dataStore.edit { it[K.quickReplies] = v }
+    suspend fun setSpontaneousVoice(v: Boolean) = context.dataStore.edit { it[K.spontVoice] = v }
     suspend fun setKnowEachOther(v: Boolean) = context.dataStore.edit { it[K.knowEachOther] = v }
     suspend fun setProactive(v: Boolean) = context.dataStore.edit { it[K.proactive] = v }
     suspend fun setQuietHours(start: Int, end: Int) = context.dataStore.edit { it[K.quietStart] = start; it[K.quietEnd] = end }

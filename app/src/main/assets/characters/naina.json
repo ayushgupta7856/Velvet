@@ -39,5 +39,10 @@
       "title": "Anniversary",
       "prompt": "It's our anniversary dinner."
     }
-  ]
+  ],
+  "voice": "af_kore",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 0.98,
+  "appearance": "Indian woman with a sharp jawline, straight long black hair, intelligent dark eyes behind thin gold glasses, medium brown skin",
+  "image_seed": 815597070
 }

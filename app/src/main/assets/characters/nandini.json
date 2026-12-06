@@ -38,5 +38,10 @@
       "title": "Dinner at home",
       "prompt": "A private dinner I cooked for you."
     }
-  ]
+  ],
+  "voice": "af_heart",
+  "hindi_voice": "hf_beta",
+  "voice_speed": 0.88,
+  "appearance": "mature beautiful Bengali woman, long thick black hair, large expressive kohl-lined eyes, dusky skin, voluptuous figure, red bindi",
+  "image_seed": 1773212448
 }

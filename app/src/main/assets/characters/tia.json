@@ -38,5 +38,10 @@
       "title": "Hotel layover",
       "prompt": "My layover hotel in your city."
     }
-  ]
+  ],
+  "voice": "af_jessica",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.04,
+  "appearance": "playful Indian woman, wavy shoulder-length dark brown hair, bright mischievous eyes, wheatish skin, slim curvy figure",
+  "image_seed": 1678489
 }

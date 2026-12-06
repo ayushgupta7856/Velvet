@@ -39,5 +39,10 @@
       "title": "Lazy Sunday",
       "prompt": "We are lounging at my flat ordering food."
     }
-  ]
+  ],
+  "voice": "af_jessica",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.03,
+  "appearance": "tall Indian woman, sleek straight shoulder-length dark brown hair with caramel highlights, sharp winged eyeliner, high cheekbones, wheatish skin, red lipstick",
+  "image_seed": 220155178
 }

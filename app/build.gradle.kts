@@ -41,6 +41,35 @@ val fetchLlamaCpp by tasks.registering {
 }
 
 // ---------------------------------------------------------------------------
+// sherpa-onnx (offline neural text-to-speech): prebuilt Android JNI libraries
+// ---------------------------------------------------------------------------
+val sherpaVersion = "1.13.8"
+val sherpaJniDir = layout.buildDirectory.dir("generated/sherpa/jniLibs").get().asFile
+
+val fetchSherpaOnnx by tasks.registering {
+    description = "Downloads prebuilt sherpa-onnx Android libraries (arm64-v8a)"
+    val marker = File(sherpaJniDir, ".version")
+    outputs.upToDateWhen { marker.exists() && marker.readText().trim() == sherpaVersion }
+    doLast {
+        if (marker.exists() && marker.readText().trim() == sherpaVersion) return@doLast
+        val tmp = File(temporaryDir, "sherpa.tar.bz2")
+        logger.lifecycle("Downloading sherpa-onnx $sherpaVersion ...")
+        URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-v$sherpaVersion-android.tar.bz2")
+            .toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        sherpaJniDir.deleteRecursively()
+        project.copy {
+            from(project.tarTree(project.resources.bzip2(tmp))) {
+                include("jniLibs/arm64-v8a/*.so")
+                eachFile { path = "arm64-v8a/" + name }
+                includeEmptyDirs = false
+            }
+            into(sherpaJniDir)
+        }
+        marker.writeText(sherpaVersion)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Signing: values come from environment variables (GitHub Actions secrets)
 // or from keystore.properties for local builds.
 // ---------------------------------------------------------------------------
@@ -125,6 +154,10 @@ android {
         buildConfig = true
     }
 
+    sourceSets {
+        getByName("main").jniLibs.srcDir(sherpaJniDir)
+    }
+
     packaging {
         // ggml loads its CPU backend variants from nativeLibraryDir at runtime,
         // so native libraries must be extracted on install.
@@ -133,9 +166,10 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(fetchLlamaCpp) }
+tasks.named("preBuild") { dependsOn(fetchLlamaCpp, fetchSherpaOnnx) }
 tasks.configureEach {
     if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) dependsOn(fetchLlamaCpp)
+    if (name.startsWith("merge") && name.endsWith("JniLibFolders")) dependsOn(fetchSherpaOnnx)
 }
 
 ksp {
@@ -176,6 +210,7 @@ dependencies {
     ksp(libs.androidx.hilt.compiler)
 
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.commons.compress)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

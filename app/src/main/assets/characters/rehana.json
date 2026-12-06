@@ -38,5 +38,10 @@
       "title": "Rainy hotel",
       "prompt": "We're stuck in a hotel room during a storm."
     }
-  ]
+  ],
+  "voice": "af_nicole",
+  "hindi_voice": "hf_beta",
+  "voice_speed": 0.88,
+  "appearance": "elegant Indian woman, long silky black hair, sultry dark eyes, full lips, golden-brown skin, curvy figure",
+  "image_seed": 825350374
 }

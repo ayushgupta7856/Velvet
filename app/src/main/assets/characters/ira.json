@@ -38,5 +38,10 @@
       "title": "Road trip",
       "prompt": "We're on a spontaneous road trip."
     }
-  ]
+  ],
+  "voice": "bf_emma",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.02,
+  "appearance": "Indian woman with a wavy lob haircut, honey-brown highlights, sharp dark eyes, light brown skin",
+  "image_seed": 1679657
 }

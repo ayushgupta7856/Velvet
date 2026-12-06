@@ -39,5 +39,10 @@
       "title": "Surprise visit",
       "prompt": "I just showed up at your door unannounced."
     }
-  ]
+  ],
+  "voice": "af_nova",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.02,
+  "appearance": "sun-kissed Indian woman, messy beach-wave dark hair with sun-bleached tips, freckles, tanned skin, hazel eyes, toned athletic body",
+  "image_seed": 824453191
 }

@@ -25,6 +25,18 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.velvet.app.core.voice.PlaybackState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,6 +83,12 @@ fun ChatScreen(
     var confirmClear by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MessageEntity?>(null) }
     val listState = rememberLazyListState()
+    val playback by vm.player.state.collectAsState()
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { said ->
+            input = if (input.isBlank()) said else "$input $said"
+        }
+    }
     val accent = p?.let { Color(it.accent) } ?: MaterialTheme.colorScheme.primary
     val italics = settings?.italicActions ?: true
 
@@ -97,6 +115,7 @@ fun ChatScreen(
                             Column {
                                 Text(p.name, style = MaterialTheme.typography.titleMedium)
                                 val status = when {
+                                    vm.activity != null -> vm.activity!!
                                     vm.typing || vm.streaming != null -> "typing…"
                                     engineState is EngineState.Loading -> "waking up…"
                                     else -> vm.availability()?.label ?: ""
@@ -131,6 +150,16 @@ fun ChatScreen(
                         modifier = Modifier.weight(1f), maxLines = 5,
                         placeholder = { Text("Message ${p?.name?.substringBefore(' ') ?: ""}") },
                         shape = RoundedCornerShape(24.dp),
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to ${p?.name ?: "her"}")
+                                runCatching { speech.launch(i) }
+                            }) { Icon(Icons.Default.Mic, "Speak") }
+                        },
                     )
                     Spacer(Modifier.width(8.dp))
                     if (vm.busy) {
@@ -153,15 +182,16 @@ fun ChatScreen(
             }
             if (thermal) Banner("Your phone is hot, so replies use a shorter memory for now.", "OK", { vm.dismissThermal() })
             vm.error?.let { Banner(it, "Dismiss", vm::dismissError) }
+            vm.notice?.let { Banner(it, "OK", { vm.dismissNotice() }) }
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
                 items(shown, key = { it.id }) { m ->
                     MessageBubble(
                         m = m, accent = accent, italics = italics,
                         alternates = if (!m.fromUser && m.id == lastReplyId) vm.alternates(m).size else 1,
-                        onCopy = {}, vm = vm, onEdit = { editing = m },
+                        onCopy = {}, vm = vm, onEdit = { editing = m }, playback = playback,
                     )
                 }
-                if (vm.typing && vm.streaming.isNullOrEmpty()) item { TypingIndicator(accent) }
+                if ((vm.typing || vm.activity != null) && vm.streaming.isNullOrEmpty()) item { TypingIndicator(accent, vm.activity) }
                 vm.streaming?.takeIf { it.isNotEmpty() }?.let { text ->
                     item { Bubble(text, false, accent, italics, null) }
                 }
@@ -219,6 +249,7 @@ private fun MessageBubble(
     onCopy: () -> Unit,
     vm: ChatViewModel,
     onEdit: () -> Unit,
+    playback: PlaybackState,
 ) {
     var menu by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -242,12 +273,19 @@ private fun MessageBubble(
                         } else Modifier
                     )
             ) {
-                Bubble(m.text, m.fromUser, accent, italics, m.createdAt)
+                when {
+                    m.isVoice && m.mediaPath != null -> VoiceBubble(m, accent, playback, onToggle = { vm.player.toggle(m.mediaPath) })
+                    m.isImage && m.mediaPath != null -> ImageBubble(m, accent)
+                    else -> Bubble(m.text, m.fromUser, accent, italics, m.createdAt)
+                }
             }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Copy") }, onClick = { clipboard.setText(AnnotatedString(m.text)); onCopy(); menu = false })
                 if (m.fromUser) DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; onEdit() })
                 else DropdownMenuItem(text = { Text("Regenerate") }, onClick = { menu = false; vm.regenerate(m) })
+                if (!m.fromUser && !m.isVoice && !m.isImage) {
+                    DropdownMenuItem(text = { Text("Hear her say it") }, onClick = { menu = false; vm.playAsVoice(m) })
+                }
                 DropdownMenuItem(text = { Text("Remember this") }, onClick = { menu = false; vm.remember(m) })
                 DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; vm.delete(m) })
             }
@@ -301,14 +339,78 @@ private fun styled(text: String, italics: Boolean): AnnotatedString {
 }
 
 @Composable
-private fun TypingIndicator(accent: Color) {
+private fun TypingIndicator(accent: Color, label: String? = null) {
     val t = rememberInfiniteTransition(label = "typing")
     val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "dot")
     Row(
         Modifier.padding(vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(3) { i -> Box(Modifier.size(8.dp).alpha((if (i == 1) 1.3f - a else a).coerceIn(0.2f, 1f)).clip(CircleShape).background(accent)) }
+        if (label != null) Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+private fun VoiceBubble(m: MessageEntity, accent: Color, playback: PlaybackState, onToggle: () -> Unit) {
+    var showText by remember { mutableStateOf(false) }
+    val mine = playback.path == m.mediaPath
+    val playing = mine && playback.playing
+    Column(
+        Modifier.widthIn(min = 220.dp, max = 300.dp).clip(RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledIconButton(onClick = onToggle, colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent),
+                modifier = Modifier.size(40.dp)) {
+                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Play")
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Waveform(seed = m.id, progress = if (mine) playback.progress else 0f, accent = accent)
+                val secs = (m.durationMs / 1000).toInt()
+                Text("%d:%02d".format(secs / 60, secs % 60), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        TextButton(onClick = { showText = !showText }, contentPadding = PaddingValues(0.dp)) {
+            Text(if (showText) "Hide text" else "Show text", style = MaterialTheme.typography.labelSmall)
+        }
+        if (showText) Text(m.text, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun Waveform(seed: Long, progress: Float, accent: Color) {
+    val bars = remember(seed) {
+        val r = kotlin.random.Random(seed)
+        List(32) { 0.25f + r.nextFloat() * 0.75f }
+    }
+    Row(Modifier.height(26.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        bars.forEachIndexed { i, h ->
+            val played = i.toFloat() / bars.size < progress
+            Box(Modifier.weight(1f).fillMaxHeight(h).clip(RoundedCornerShape(2.dp))
+                .background(if (played) accent else MaterialTheme.colorScheme.outline))
+        }
+    }
+}
+
+@Composable
+private fun ImageBubble(m: MessageEntity, accent: Color) {
+    var full by remember { mutableStateOf(false) }
+    val bmp = remember(m.mediaPath) { m.mediaPath?.let { android.graphics.BitmapFactory.decodeFile(it) }?.asImageBitmap() }
+    Column(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        if (bmp != null) {
+            Image(bmp, m.text, Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height).clickable { full = true },
+                contentScale = ContentScale.Crop)
+        } else Text("Picture unavailable", Modifier.padding(12.dp))
+        if (m.text.isNotBlank()) Text(m.text, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+    }
+    if (full && bmp != null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { full = false }) {
+            Image(bmp, m.text, Modifier.fillMaxWidth().clickable { full = false }, contentScale = ContentScale.Fit)
+        }
     }
 }

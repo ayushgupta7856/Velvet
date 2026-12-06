@@ -95,9 +95,17 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
                     return@withContext fail("Checksum mismatch, file deleted. Please download again.")
                 }
             }
-            if (!isGguf(part)) {
+            val archiveDir = inputData.getString(KEY_ARCHIVE_DIR).orEmpty()
+            if (archiveDir.isNotEmpty()) {
+                setProgress(workDataOf(KEY_DONE to part.length(), KEY_TOTAL to part.length(), KEY_ERROR to "Unpacking…"))
+                val ok = runCatching { ArchiveUtil.extractTarBz2(part, File(archiveDir)) }.isSuccess
                 part.delete()
-                return@withContext fail("Downloaded file is not a GGUF model. Check the model URL.")
+                return@withContext if (ok) Result.success(workDataOf(KEY_DONE to 1L, KEY_TOTAL to 1L))
+                else fail("Could not unpack the download. Please try again.")
+            }
+            if (!isGguf(part) && !target.name.endsWith(".safetensors")) {
+                part.delete()
+                return@withContext fail("Downloaded file is not a model file. Check the model URL.")
             }
             target.delete()
             if (!part.renameTo(target)) return@withContext fail("Could not save the model file")
@@ -141,6 +149,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         const val KEY_FILE = "file"
         const val KEY_SHA = "sha"
         const val KEY_SIZE = "size"
+        const val KEY_ARCHIVE_DIR = "archive_dir"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val KEY_ERROR = "error"

@@ -15,7 +15,14 @@ data class MessageEntity(
     val selectedAlternate: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val proactive: Boolean = false,
-)
+    /** "text", "voice" or "image". For voice/image, [text] is the transcript/caption. */
+    val kind: String = "text",
+    val mediaPath: String? = null,
+    val durationMs: Long = 0,
+) {
+    val isVoice get() = kind == "voice"
+    val isImage get() = kind == "image"
+}
 
 @Entity(tableName = "conversation_state")
 data class ConversationStateEntity(

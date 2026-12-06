@@ -38,5 +38,10 @@
       "title": "Big purchase",
       "prompt": "You're thinking of a big purchase and want advice."
     }
-  ]
+  ],
+  "voice": "af_sarah",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 0.97,
+  "appearance": "Tamil woman, long thick black hair with jasmine flowers, big dark eyes, dusky skin",
+  "image_seed": 308336979
 }

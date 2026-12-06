@@ -44,6 +44,13 @@ class ChatRepository @Inject constructor(
         messages.insert(MessageEntity(characterId = cid, fromUser = false, text = text,
             alternates = json.encodeToString(listSer, listOf(text)), proactive = proactive))
 
+    suspend fun addVoice(cid: String, transcript: String, path: String, durationMs: Long): Long =
+        messages.insert(MessageEntity(characterId = cid, fromUser = false, text = transcript, kind = "voice",
+            mediaPath = path, durationMs = durationMs))
+
+    suspend fun addImage(cid: String, caption: String, path: String, fromUser: Boolean = false): Long =
+        messages.insert(MessageEntity(characterId = cid, fromUser = fromUser, text = caption, kind = "image", mediaPath = path))
+
     fun alternates(m: MessageEntity): List<String> =
         runCatching { json.decodeFromString(listSer, m.alternates) }.getOrDefault(emptyList()).ifEmpty { listOf(m.text) }
 

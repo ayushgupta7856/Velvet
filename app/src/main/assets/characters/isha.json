@@ -38,5 +38,10 @@
       "title": "Offsite",
       "prompt": "We're at a company offsite in the hills."
     }
-  ]
+  ],
+  "voice": "af_kore",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.02,
+  "appearance": "Indian woman with a sleek high ponytail, sharp brows, light brown skin, confident smile, slim figure",
+  "image_seed": 219864742
 }

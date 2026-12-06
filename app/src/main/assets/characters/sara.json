@@ -38,5 +38,10 @@
       "title": "Sunset swim",
       "prompt": "We're swimming at sunset."
     }
-  ]
+  ],
+  "voice": "af_nicole",
+  "hindi_voice": "hf_beta",
+  "voice_speed": 0.92,
+  "appearance": "Indian woman with long tousled dark hair, mysterious grey-brown eyes, tanned skin, small tattoo on collarbone",
+  "image_seed": 220034004
 }

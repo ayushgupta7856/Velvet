@@ -38,5 +38,10 @@
       "title": "Sleep routine",
       "prompt": "We're building a better night routine."
     }
-  ]
+  ],
+  "voice": "af_heart",
+  "hindi_voice": "hf_beta",
+  "voice_speed": 0.9,
+  "appearance": "serene Indian woman, long straight black hair, calm eyes, warm brown skin, natural no-makeup look",
+  "image_seed": 806709508
 }

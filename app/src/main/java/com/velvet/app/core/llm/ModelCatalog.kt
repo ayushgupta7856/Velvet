@@ -18,10 +18,18 @@ data class ModelSpec(
     @SerialName("context_length") val contextLength: Int,
     @SerialName("min_ram_gb") val minRamGb: Int,
     val license: String = "",
+    /** "tar.bz2" when the download is an archive that is unpacked into [dirName]. */
+    val archive: String = "",
+    @SerialName("dir_name") val dirName: String = "",
 )
 
 @Serializable
-data class ModelCatalogFile(val chat: List<ModelSpec>, val embedding: ModelSpec? = null)
+data class ModelCatalogFile(
+    val chat: List<ModelSpec>,
+    val embedding: ModelSpec? = null,
+    val voice: ModelSpec? = null,
+    val image: ModelSpec? = null,
+)
 
 /** Model list lives in assets/models.json so URLs and hashes can change without code changes. */
 object ModelCatalog {

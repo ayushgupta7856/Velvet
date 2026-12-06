@@ -38,5 +38,10 @@
       "title": "Diet plan",
       "prompt": "We're making your weekly meal plan."
     }
-  ]
+  ],
+  "voice": "af_river",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.05,
+  "appearance": "fit Punjabi woman, dark hair in a high ponytail, defined arms, fair skin, sporty look",
+  "image_seed": 219862913
 }

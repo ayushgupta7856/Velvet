@@ -38,5 +38,10 @@
       "title": "Hike",
       "prompt": "We're on a weekend trek in the hills."
     }
-  ]
+  ],
+  "voice": "af_sarah",
+  "hindi_voice": "hf_beta",
+  "voice_speed": 0.94,
+  "appearance": "Indian woman with long straight dark hair, gentle face, soft brown eyes, wheatish skin, minimal makeup",
+  "image_seed": 220034005
 }

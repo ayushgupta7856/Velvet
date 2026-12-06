@@ -38,5 +38,10 @@
       "title": "Balcony chat",
       "prompt": "We're chatting across our balconies at night."
     }
-  ]
+  ],
+  "voice": "af_jessica",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 0.98,
+  "appearance": "Indian woman with shoulder-length layered auburn-tinted hair, warm eyes, fair skin, curvy figure",
+  "image_seed": 840411882
 }

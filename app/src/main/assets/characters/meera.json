@@ -39,5 +39,10 @@
       "title": "Weekend trip",
       "prompt": "We're on a road trip to Coorg."
     }
-  ]
+  ],
+  "voice": "af_heart",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 0.95,
+  "appearance": "Indian woman with a graceful oval face, long thick black hair in a loose braid, calm dark eyes, warm brown skin, small bindi, gold jhumkas",
+  "image_seed": 824521313
 }

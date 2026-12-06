@@ -66,9 +66,12 @@ class ModelManager @Inject constructor(
         context.registerComponentCallbacks(this)
     }
 
-    fun spec(id: String): ModelSpec? = catalog.chat.firstOrNull { it.id == id } ?: catalog.embedding?.takeIf { it.id == id }
+    fun spec(id: String): ModelSpec? = (catalog.chat + listOfNotNull(catalog.embedding, catalog.voice, catalog.image)).firstOrNull { it.id == id }
     fun fileFor(spec: ModelSpec) = File(modelsDir, spec.fileName)
-    fun isInstalled(spec: ModelSpec) = fileFor(spec).let { it.exists() && it.length() > 0 }
+    /** Unpacked folder for archive models (voice), or null. */
+    fun dirFor(spec: ModelSpec): File? = if (spec.archive.isNotEmpty()) File(modelsDir, spec.dirName) else null
+    fun isInstalled(spec: ModelSpec) = dirFor(spec)?.let { File(it, ".complete").exists() }
+        ?: fileFor(spec).let { it.exists() && it.length() > 0 }
 
     suspend fun hasChatModel(): Boolean {
         val p = settings.current().modelPath
@@ -84,6 +87,7 @@ class ModelManager @Inject constructor(
                 ModelDownloadWorker.KEY_FILE to fileFor(spec).absolutePath,
                 ModelDownloadWorker.KEY_SHA to spec.sha256,
                 ModelDownloadWorker.KEY_SIZE to spec.sizeBytes,
+                ModelDownloadWorker.KEY_ARCHIVE_DIR to (dirFor(spec)?.absolutePath ?: ""),
             ))
             .setConstraints(Constraints.Builder()
                 .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
@@ -114,6 +118,7 @@ class ModelManager @Inject constructor(
     private fun workName(id: String) = "model-download-$id"
 
     suspend fun activate(spec: ModelSpec) {
+        if (spec.id == catalog.voice?.id || spec.id == catalog.image?.id) return
         if (spec.id == catalog.embedding?.id) settings.setEmbedModel(fileFor(spec).absolutePath)
         else {
             settings.setModel(spec.id, fileFor(spec).absolutePath)
@@ -132,6 +137,7 @@ class ModelManager @Inject constructor(
         if (s.embedModelPath == f.absolutePath) settings.setEmbedModel("")
         f.delete()
         File(f.absolutePath + ".part").delete()
+        dirFor(spec)?.deleteRecursively()
     }
 
     /** Advanced: import a GGUF picked with the system file picker. */

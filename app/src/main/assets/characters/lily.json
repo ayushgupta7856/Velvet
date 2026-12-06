@@ -39,5 +39,10 @@
       "title": "Morning in bed",
       "prompt": "A lazy morning in bed together."
     }
-  ]
+  ],
+  "voice": "af_bella",
+  "hindi_voice": "hf_beta",
+  "voice_speed": 0.9,
+  "appearance": "Indian woman in her mid-twenties, long soft wavy brown hair, big brown eyes, light skin, slim body",
+  "image_seed": 273886263
 }

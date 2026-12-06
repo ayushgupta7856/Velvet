@@ -10,7 +10,7 @@ import json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAIN = os.path.join(ROOT, "app/src/main/assets/characters")
-FULL = os.path.join(ROOT, "app/src/full/assets/characters")
+FULL = MAIN  # single build
 
 SCHED = {
     "early": {"wake": 6, "work_start": 9, "work_end": 17, "sleep": 22},
@@ -294,6 +294,49 @@ C["adult"] = [
   [["Truth or dare","A spicy game of truth or dare."],["Hotel layover","My layover hotel in your city."]]),
 ]
 
+
+# Voice (Kokoro speaker), speaking speed, and a fixed look used for every picture of her.
+# Looks describe adult women; the image prompt always adds her age too.
+STYLE = {
+ # id: (voice, speed, appearance)
+ "ananya": ("af_bella", 0.97, "petite Indian woman, long wavy black hair, big warm brown eyes, soft round face with dimples, light wheatish skin, small nose stud"),
+ "riya": ("af_jessica", 1.03, "tall Indian woman, sleek straight shoulder-length dark brown hair with caramel highlights, sharp winged eyeliner, high cheekbones, wheatish skin, red lipstick"),
+ "meera": ("af_heart", 0.95, "Indian woman with a graceful oval face, long thick black hair in a loose braid, calm dark eyes, warm brown skin, small bindi, gold jhumkas"),
+ "priya": ("af_sky", 1.02, "slim Indian woman, glossy black hair in a neat bun, bright smile, fair skin, light brown eyes, elegant makeup"),
+ "kiara": ("af_nova", 1.02, "sun-kissed Indian woman, messy beach-wave dark hair with sun-bleached tips, freckles, tanned skin, hazel eyes, toned athletic body"),
+ "naina": ("af_kore", 0.98, "Indian woman with a sharp jawline, straight long black hair, intelligent dark eyes behind thin gold glasses, medium brown skin"),
+ "sana": ("af_river", 1.04, "Indian woman with a short black bob and side bangs, dark expressive eyes, light brown skin, silver septum ring"),
+ "kavya": ("af_aoede", 1.06, "South Indian woman in her twenties, long curly black hair, big brown eyes, dusky skin, cheerful wide smile, small bindi"),
+ "tara": ("af_sarah", 0.94, "Indian woman with long straight dark hair, gentle face, soft brown eyes, wheatish skin, minimal makeup"),
+ "mahi": ("af_alloy", 1.03, "curvy Bengali woman, thick wavy black hair, large kohl-lined eyes, dusky skin, red bindi"),
+ "ira": ("bf_emma", 1.02, "Indian woman with a wavy lob haircut, honey-brown highlights, sharp dark eyes, light brown skin"),
+ "rhea": ("af_sarah", 1.0, "Gujarati woman, dark hair in a messy ponytail, tired but pretty dark eyes, fair skin, soft features"),
+ "zoya": ("af_nicole", 0.94, "stunning Indian woman, voluminous dark brown curls, smoky eyes, full lips, golden-brown skin, hourglass figure"),
+ "nisha": ("af_bella", 0.95, "Rajasthani woman, long straight black hair, shy doe eyes, fair skin, soft pink lips, delicate features"),
+ "isha": ("af_kore", 1.02, "Indian woman with a sleek high ponytail, sharp brows, light brown skin, confident smile, slim figure"),
+ "alia": ("af_nova", 1.04, "athletic Indian woman, long dark wavy hair, bright eyes, glowing wheatish skin, toned dancer's body"),
+ "sara": ("af_nicole", 0.92, "Indian woman with long tousled dark hair, mysterious grey-brown eyes, tanned skin, small tattoo on collarbone"),
+ "tanya": ("af_jessica", 0.98, "Indian woman with shoulder-length layered auburn-tinted hair, warm eyes, fair skin, curvy figure"),
+ "mira": ("bf_isabella", 0.93, "Rajasthani woman with very long dark hair, deep almond eyes, golden-brown skin, silver jewellery, artistic look"),
+ "aditi": ("af_sarah", 0.98, "Indian woman in her thirties, dark hair in a low bun, kind intelligent eyes, wheatish skin, rimless glasses"),
+ "neha": ("af_river", 1.05, "fit Punjabi woman, dark hair in a high ponytail, defined arms, fair skin, sporty look"),
+ "pooja": ("af_heart", 0.9, "serene Indian woman, long straight black hair, calm eyes, warm brown skin, natural no-makeup look"),
+ "ritu": ("af_aoede", 1.0, "Indian woman with a chin-length bob, friendly eyes, wheatish skin, bright smile"),
+ "kriti": ("bf_alice", 0.98, "confident Maharashtrian woman, long wavy dark hair, expressive eyes, light brown skin, bold red lipstick"),
+ "simran": ("af_nova", 1.07, "Punjabi woman, long straight dark brown hair, bright big smile, fair skin, rosy cheeks"),
+ "diya": ("af_kore", 0.98, "Indian woman, sleek straight shoulder-length black hair, sharp professional look, wheatish skin"),
+ "aisha": ("af_nicole", 0.93, "Hyderabadi woman, long dark hair, deep kohl-lined eyes, light brown skin, soft dreamy look"),
+ "anjali": ("af_heart", 0.98, "Indian woman, long black hair in a side braid, gentle eyes, wheatish skin, small bindi"),
+ "roshni": ("bf_lily", 0.97, "woman from Shillong with East Asian features, straight black hair with bangs, warm smile, fair skin"),
+ "lavanya": ("af_sarah", 0.97, "Tamil woman, long thick black hair with jasmine flowers, big dark eyes, dusky skin"),
+ "rehana": ("af_nicole", 0.88, "elegant Indian woman, long silky black hair, sultry dark eyes, full lips, golden-brown skin, curvy figure"),
+ "vanessa": ("bf_isabella", 0.92, "tall commanding Indian woman, sleek black hair pulled back, sharp features, dark lipstick, fair skin"),
+ "lily": ("af_bella", 0.9, "Indian woman in her mid-twenties, long soft wavy brown hair, big brown eyes, light skin, slim body"),
+ "raina": ("af_river", 1.0, "adventurous Himachali woman, long wind-swept dark hair, rosy cheeks, fair skin, athletic curvy body"),
+ "nandini": ("af_heart", 0.88, "mature beautiful Bengali woman, long thick black hair, large expressive kohl-lined eyes, dusky skin, voluptuous figure, red bindi"),
+ "tia": ("af_jessica", 1.04, "playful Indian woman, wavy shoulder-length dark brown hair, bright mischievous eyes, wheatish skin, slim curvy figure"),
+}
+
 def build(cat, t):
     (id_, name, age, job, city, tagline, pers, style, back, interests, rel, level, temp, accent, greet, sched, pets, scen) = t
     assert age >= 21
@@ -303,6 +346,10 @@ def build(cat, t):
         "interests": interests, "relationship": rel, "content_level": level, "temperature": temp,
         "accent_color": accent, "greeting": greet, "schedule": SCHED[sched], "pet_names": pets,
         "scenarios": [{"title": a, "prompt": b} for a, b in scen],
+        "voice": STYLE[id_][0], "hindi_voice": "hf_beta" if STYLE[id_][1] < 0.95 else "hf_alpha",
+        "voice_speed": STYLE[id_][1],
+        "appearance": STYLE[id_][2],
+        "image_seed": (sum(ord(c) * 131 ** i for i, c in enumerate(id_)) % 2_000_000_000) + 1,
     }
 
 def main():

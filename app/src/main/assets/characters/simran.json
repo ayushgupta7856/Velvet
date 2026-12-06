@@ -38,5 +38,10 @@
       "title": "Pep talk",
       "prompt": "You need a pep talk before something big."
     }
-  ]
+  ],
+  "voice": "af_nova",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.07,
+  "appearance": "Punjabi woman, long straight dark brown hair, bright big smile, fair skin, rosy cheeks",
+  "image_seed": 568520741
 }

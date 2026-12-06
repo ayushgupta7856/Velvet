@@ -33,6 +33,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.velvet.app.core.voice.VoiceEngine
+import com.velvet.app.core.voice.VoicePlayer
+import com.velvet.app.core.voice.VoiceRequest
+import com.velvet.app.core.voice.VoiceStyle
+import kotlin.random.Random
 import javax.inject.Inject
 
 @HiltViewModel
@@ -48,6 +53,8 @@ class ChatViewModel @Inject constructor(
     private val settingsRepo: SettingsRepository,
     private val safety: SafetyGate,
     val relationship: RelationshipEngine,
+    private val voice: VoiceEngine,
+    val player: VoicePlayer,
 ) : ViewModel() {
 
     val id: String = checkNotNull(handle["id"])
@@ -73,6 +80,10 @@ class ChatViewModel @Inject constructor(
         private set
     var quickReplies by mutableStateOf<List<String>>(emptyList())
         private set
+    /** "recording a voice note…", "taking a photo…" while media is produced. */
+    var activity by mutableStateOf<String?>(null)
+        private set
+    var notice by mutableStateOf<String?>(null)
 
     private var job: Job? = null
     val busy: Boolean get() = job?.isActive == true
@@ -119,7 +130,18 @@ class ChatViewModel @Inject constructor(
                 }
                 InputVerdict.Allow -> Unit
             }
-            replyToConversation(p, s)
+            val voiceStyle = when {
+                VoiceRequest.isRequest(msg) -> {
+                    if (!voice.isInstalled()) {
+                        notice = "To get voice notes, download the voice model in Settings → AI model."
+                        null
+                    } else VoiceStyle.fromText(msg, VoiceStyle.fromMood(state.mood))
+                }
+                s.spontaneousVoice && voice.isInstalled() && Random.nextFloat() < 0.08f && chats.count(id) > 6 ->
+                    VoiceStyle.fromMood(state.mood)
+                else -> null
+            }
+            replyToConversation(p, s, voiceStyle = voiceStyle)
             MemoryWorker.schedule(context, id, immediate = state.messagesSinceExtraction >= 10)
         }
     }
@@ -130,18 +152,37 @@ class ChatViewModel @Inject constructor(
         typing = false
     }
 
-    private suspend fun replyToConversation(p: Persona, s: AppSettings, instruction: String? = null) {
+    private suspend fun replyToConversation(
+        p: Persona,
+        s: AppSettings,
+        instruction: String? = null,
+        voiceStyle: VoiceStyle? = null,
+    ) {
         error = null
         typing = true
         try {
             val history = chats.recent(id, 60)
-            val res = generator.generate(p, history, instruction) { partial ->
+            val voiceNote = voiceStyle?.let {
+                "Your reply will be sent as a VOICE NOTE, so write exactly what you say out loud, like a real woman " +
+                    "recording a voice message: natural, unscripted, with little hesitations (umm, mmm), pauses (...), " +
+                    "breaths and small laughs where they fit. ${it.instruction} No emojis, no *actions* except sounds " +
+                    "like *giggles*, *moans*, *sighs*. 1-4 sentences. If you speak Hindi or Hinglish, write it in Devanagari script."
+            }
+            if (voiceNote != null) activity = "recording a voice note…"
+            val res = generator.generate(p, history, listOfNotNull(instruction, voiceNote).joinToString(" ").ifBlank { null }) { partial ->
                 if (partial.isNotEmpty()) typing = false
-                streaming = partial
+                if (voiceNote == null) streaming = partial
             }
             streaming = null
             typing = false
             if (res.followUpIds.isNotEmpty()) memories.markFollowedUp(res.followUpIds)
+            if (voiceStyle != null && !res.replacedBySafety) {
+                val clip = voice.speak(p, res.text, voiceStyle, "${id}_${System.currentTimeMillis()}.wav")
+                activity = null
+                chats.addVoice(id, res.text, clip.path, clip.durationMs)
+                return
+            }
+            activity = null
             val bubbles = PromptBuilder.splitBubbles(res.text)
             bubbles.forEachIndexed { i, b ->
                 if (i > 0) typingPause(b)
@@ -159,7 +200,31 @@ class ChatViewModel @Inject constructor(
         } finally {
             streaming = null
             typing = false
+            activity = null
         }
+    }
+
+    /** Long-press → "Hear her say it": speaks an existing text message in her voice. */
+    fun playAsVoice(m: MessageEntity) {
+        val p = persona ?: return
+        if (!voice.isInstalled()) { notice = "Download the voice model in Settings → AI model first."; return }
+        viewModelScope.launch {
+            activity = "recording a voice note…"
+            try {
+                val style = VoiceStyle.fromMood(chats.state(id).mood)
+                val clip = voice.speak(p, m.text, style, "replay_${m.id}.wav")
+                player.play(clip.path)
+            } catch (e: Exception) {
+                error = "Voice failed: ${e.message}"
+            } finally { activity = null }
+        }
+    }
+
+    fun dismissNotice() { notice = null }
+
+    override fun onCleared() {
+        player.stop()
+        super.onCleared()
     }
 
     fun stop() {

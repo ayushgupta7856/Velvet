@@ -24,7 +24,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.system.exitProcess
 
-@Serializable private data class BMessage(val id: Long, val c: String, val u: Boolean, val t: String, val alt: String, val sel: Int, val at: Long, val p: Boolean)
+@Serializable private data class BMessage(val id: Long, val c: String, val u: Boolean, val t: String, val alt: String, val sel: Int, val at: Long, val p: Boolean,
+                                          val k: String = "text", val m: String? = null, val d: Long = 0)
 @Serializable private data class BState(val c: String, val aff: Int, val mood: String, val last: Long, val lastU: Long, val sum: String,
                                         val sumId: Long, val fav: Boolean, val pro: Boolean)
 @Serializable private data class BMemory(val c: String, val t: String, val type: String, val imp: Int, val at: Long, val f: Long?, val fu: Boolean,
@@ -50,7 +51,7 @@ class BackupManager @Inject constructor(
             val b = Backup(
                 created = System.currentTimeMillis(),
                 profile = settings.currentProfile(),
-                messages = msgs.map { BMessage(it.id, it.characterId, it.fromUser, it.text, it.alternates, it.selectedAlternate, it.createdAt, it.proactive) },
+                messages = msgs.map { BMessage(it.id, it.characterId, it.fromUser, it.text, it.alternates, it.selectedAlternate, it.createdAt, it.proactive, it.kind, it.mediaPath, it.durationMs) },
                 states = db.states().all().map { BState(it.characterId, it.affection, it.mood, it.lastInteraction, it.lastUserMessageAt, it.summary, it.summarizedUpToId, it.favourite, it.proactiveEnabled) },
                 memories = db.memories().all().map { BMemory(it.characterId, it.text, it.type, it.importance, it.createdAt, it.followUpDay, it.followedUp, it.pinned,
                     it.embedding?.let { e -> Base64.encodeToString(e, Base64.NO_WRAP) }) },
@@ -69,7 +70,8 @@ class BackupManager @Inject constructor(
             val b = json.decodeFromString(Backup.serializer(), String(plain))
             db.withTransaction {
                 db.messages().deleteAll(); db.states().deleteAll(); db.memories().deleteAll(); db.customCharacters().deleteAll()
-                db.messages().insertAll(b.messages.map { MessageEntity(it.id, it.c, it.u, it.t, it.alt, it.sel, it.at, it.p) })
+                db.messages().insertAll(b.messages.map { MessageEntity(it.id, it.c, it.u, it.t, it.alt, it.sel, it.at, it.p,
+                    kind = if (it.m != null && java.io.File(it.m).exists()) it.k else "text", mediaPath = it.m, durationMs = it.d) })
                 db.states().upsertAll(b.states.map { ConversationStateEntity(it.c, it.aff, it.mood, it.last, it.lastU, it.sum, it.sumId, favourite = it.fav, proactiveEnabled = it.pro,
                     lastExtractedId = b.messages.filter { m -> m.c == it.c }.maxOfOrNull { m -> m.id } ?: 0) })
                 db.memories().insertAll(b.memories.map { MemoryEntity(characterId = it.c, text = it.t, type = it.type, importance = it.imp, createdAt = it.at,

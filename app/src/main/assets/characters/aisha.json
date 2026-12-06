@@ -38,5 +38,10 @@
       "title": "Movie night",
       "prompt": "We're watching a movie together on call."
     }
-  ]
+  ],
+  "voice": "af_nicole",
+  "hindi_voice": "hf_beta",
+  "voice_speed": 0.93,
+  "appearance": "Hyderabadi woman, long dark hair, deep kohl-lined eyes, light brown skin, soft dreamy look",
+  "image_seed": 802281169
 }

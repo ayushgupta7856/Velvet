@@ -38,5 +38,10 @@
       "title": "Darkroom",
       "prompt": "We're developing film together in a dim darkroom."
     }
-  ]
+  ],
+  "voice": "bf_isabella",
+  "hindi_voice": "hf_beta",
+  "voice_speed": 0.93,
+  "appearance": "Rajasthani woman with very long dark hair, deep almond eyes, golden-brown skin, silver jewellery, artistic look",
+  "image_seed": 220035046
 }

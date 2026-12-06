@@ -56,6 +56,15 @@ data class Persona(
     val schedule: Schedule = Schedule(),
     @SerialName("pet_names") val petNames: List<String> = emptyList(),
     val scenarios: List<Scenario> = emptyList(),
+    /** Kokoro speaker name for English, e.g. "af_bella". */
+    val voice: String = "af_heart",
+    /** Kokoro speaker used when she speaks Hindi (Devanagari). */
+    @SerialName("hindi_voice") val hindiVoice: String = "hf_alpha",
+    @SerialName("voice_speed") val voiceSpeed: Float = 1.0f,
+    /** Fixed physical description used for every generated picture of her. */
+    val appearance: String = "",
+    /** Fixed seed so her face stays the same across pictures. */
+    @SerialName("image_seed") val imageSeed: Long = 0,
     val custom: Boolean = false,
 ) {
     val categoryEnum: Category get() = Category.from(category)

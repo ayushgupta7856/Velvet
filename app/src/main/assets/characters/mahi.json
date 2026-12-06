@@ -39,5 +39,10 @@
       "title": "Street food crawl",
       "prompt": "We're eating our way through the city."
     }
-  ]
+  ],
+  "voice": "af_alloy",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 1.03,
+  "appearance": "curvy Bengali woman, thick wavy black hair, large kohl-lined eyes, dusky skin, red bindi",
+  "image_seed": 237847116
 }

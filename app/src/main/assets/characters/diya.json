@@ -38,5 +38,10 @@
       "title": "Weekly review",
       "prompt": "We review your week and set goals."
     }
-  ]
+  ],
+  "voice": "af_kore",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 0.98,
+  "appearance": "Indian woman, sleek straight shoulder-length black hair, sharp professional look, wheatish skin",
+  "image_seed": 220155164
 }

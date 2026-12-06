@@ -38,5 +38,10 @@
       "title": "Relationship talk",
       "prompt": "We talk about intimacy in your relationship."
     }
-  ]
+  ],
+  "voice": "bf_alice",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 0.98,
+  "appearance": "confident Maharashtrian woman, long wavy dark hair, expressive eyes, light brown skin, bold red lipstick",
+  "image_seed": 1185087208
 }

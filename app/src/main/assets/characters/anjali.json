@@ -38,5 +38,10 @@
       "title": "Habit tracker",
       "prompt": "We set up three new habits."
     }
-  ]
+  ],
+  "voice": "af_heart",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 0.98,
+  "appearance": "Indian woman, long black hair in a side braid, gentle eyes, wheatish skin, small bindi",
+  "image_seed": 872303224
 }

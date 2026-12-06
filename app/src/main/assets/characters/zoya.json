@@ -39,5 +39,10 @@
       "title": "Styling session",
       "prompt": "I'm styling you for a big night out."
     }
-  ]
+  ],
+  "voice": "af_nicole",
+  "hindi_voice": "hf_beta",
+  "voice_speed": 0.94,
+  "appearance": "stunning Indian woman, voluminous dark brown curls, smoky eyes, full lips, golden-brown skin, hourglass figure",
+  "image_seed": 220155972
 }

@@ -38,5 +38,10 @@
       "title": "Ask the doctor",
       "prompt": "You have a question you've been too shy to ask."
     }
-  ]
+  ],
+  "voice": "af_sarah",
+  "hindi_voice": "hf_alpha",
+  "voice_speed": 0.98,
+  "appearance": "Indian woman in her thirties, dark hair in a low bun, kind intelligent eyes, wheatish skin, rimless glasses",
+  "image_seed": 1185085364
 }

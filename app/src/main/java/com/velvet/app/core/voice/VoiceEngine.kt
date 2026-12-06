@@ -1,0 +1,236 @@
+package com.velvet.app.core.voice
+
+import android.content.Context
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.velvet.app.core.data.model.Persona
+import com.velvet.app.core.llm.ModelManager
+import com.velvet.app.core.llm.newLlamaDispatcher
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.RandomAccessFile
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.abs
+import kotlin.random.Random
+
+/** How the character should sound. Chosen from what the user asked for, or the mood. */
+enum class VoiceStyle(val label: String, val speed: Float, val gapMs: IntRange, val instruction: String) {
+    NORMAL("normal", 1.0f, 180..380, "Speak naturally and warmly, like a real voice note to someone you're close to."),
+    HAPPY("happy", 1.06f, 140..300, "Sound excited and bubbly, laugh a little (haha), talk a bit fast."),
+    SEDUCTIVE("seductive", 0.86f, 380..750, "Speak slowly and seductively, soft and breathy, with long pauses (...), little 'mmm's and teasing."),
+    DIRTY("dirty", 0.9f, 300..650, "Talk dirty: explicit, breathy, hungry, with pauses (...), 'mmm', 'ahh' and heavy breathing between phrases."),
+    WHISPER("whisper", 0.82f, 420..800, "Whisper it: very soft, slow, intimate, close to the mic, lots of '...'."),
+    SAD("sad", 0.9f, 400..800, "Sound a little sad and vulnerable, slow, with hesitations."),
+    ANGRY("annoyed", 1.04f, 150..320, "Sound annoyed and sassy, short sharp sentences.");
+
+    companion object {
+        private val words = listOf(
+            WHISPER to Regex("whisper|softly|dheere", RegexOption.IGNORE_CASE),
+            DIRTY to Regex("dirty|naughty|filthy|nasty|moan|horny|sexy talk|gandi", RegexOption.IGNORE_CASE),
+            SEDUCTIVE to Regex("seduct|sultry|sexy|flirt|romantic|sensual|tease|husky", RegexOption.IGNORE_CASE),
+            HAPPY to Regex("happy|excited|cheerful|cute|bubbly|laugh", RegexOption.IGNORE_CASE),
+            SAD to Regex("sad|cry|emotional", RegexOption.IGNORE_CASE),
+            ANGRY to Regex("angry|annoyed|gussa|mad at", RegexOption.IGNORE_CASE),
+        )
+
+        fun fromText(t: String, fallback: VoiceStyle = NORMAL): VoiceStyle =
+            words.firstOrNull { it.second.containsMatchIn(t) }?.first ?: fallback
+
+        fun fromMood(mood: String): VoiceStyle = when {
+            mood.contains("playful") -> SEDUCTIVE
+            mood.contains("happy") -> HAPPY
+            mood.contains("annoyed") -> ANGRY
+            mood.contains("hurt") || mood.contains("sad") -> SAD
+            else -> NORMAL
+        }
+    }
+}
+
+/** Detects "send me a voice note", "say it", "bol ke sunao" etc. */
+object VoiceRequest {
+    private val ask = Regex(
+        "voice ?(note|message|msg|memo)|audio|send (me )?(a )?voice|say (it|that|this|something|my name)|" +
+            "in your voice|let me hear|i want to hear|speak to me|talk to me in|record (a|it)|bol ?(ke|kar|na)|sunao|awaaz",
+        RegexOption.IGNORE_CASE,
+    )
+    fun isRequest(t: String) = ask.containsMatchIn(t)
+}
+
+data class VoiceClip(val path: String, val durationMs: Long)
+
+/**
+ * Offline neural text-to-speech (Kokoro via sherpa-onnx). Each character has her own voice.
+ * To sound like a real person rather than a reader, text is split into phrases, each phrase is
+ * synthesized with slight speed variation, and natural-length pauses/breaths are inserted between
+ * them. Stage directions like *giggles* become sounds ("hehe").
+ */
+@Singleton
+class VoiceEngine @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val models: ModelManager,
+) {
+    private val dispatcher = newLlamaDispatcher("tts")
+    private val mutex = Mutex()
+    private var english: OfflineTts? = null
+    private var hindi: OfflineTts? = null
+
+    val voiceDir: File get() = File(context.filesDir, "voice").apply { mkdirs() }
+
+    fun isInstalled(): Boolean = models.catalog.voice?.let { models.isInstalled(it) } ?: false
+
+    private fun modelDir(): File? = models.catalog.voice?.let { models.dirFor(it) }?.takeIf { File(it, ".complete").exists() }
+
+    private fun create(lang: String): OfflineTts {
+        val d = modelDir() ?: error("Voice model not installed")
+        val lexicons = listOf("lexicon-us-en.txt", "lexicon-zh.txt").map { File(d, it) }.filter { it.exists() }
+            .joinToString(",") { it.absolutePath }
+        val cfg = OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                kokoro = OfflineTtsKokoroModelConfig(
+                    model = File(d, "model.int8.onnx").takeIf { it.exists() }?.absolutePath ?: File(d, "model.onnx").absolutePath,
+                    voices = File(d, "voices.bin").absolutePath,
+                    tokens = File(d, "tokens.txt").absolutePath,
+                    dataDir = File(d, "espeak-ng-data").absolutePath,
+                    dictDir = File(d, "dict").absolutePath,
+                    lexicon = lexicons,
+                    lang = lang,
+                ),
+                numThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4),
+            ),
+            maxNumSentences = 1,
+            silenceScale = 0.2f,
+        )
+        return OfflineTts(null, cfg)
+    }
+
+    /** Synthesizes [text] in the character's voice and returns a WAV file. */
+    suspend fun speak(p: Persona, text: String, style: VoiceStyle, fileName: String): VoiceClip = mutex.withLock {
+        withContext(dispatcher) {
+            val devanagari = text.any { it in 'ऀ'..'ॿ' }
+            val tts = if (devanagari) (hindi ?: create("hi").also { hindi = it }) else (english ?: create("en-us").also { english = it })
+            val sid = if (devanagari) speakerId(p.hindiVoice.ifBlank { "hf_alpha" }) else speakerId(p.voice)
+            val rate = tts.sampleRate()
+            val out = ArrayList<FloatArray>()
+            val phrases = phrases(spokenText(text, style))
+            phrases.forEachIndexed { i, ph ->
+                val speed = (style.speed * p.voiceSpeed * (1f + Random.nextFloat() * 0.08f - 0.04f)).coerceIn(0.6f, 1.4f)
+                val audio = tts.generate(ph.text, sid, speed).samples
+                out.add(trimSilence(audio))
+                if (i < phrases.lastIndex) {
+                    val gap = style.gapMs.random() + (if (ph.longPause) 350 else 0)
+                    out.add(breath(rate, gap, style))
+                }
+            }
+            val all = concat(out)
+            val f = File(voiceDir, fileName)
+            writeWav(f, all, rate)
+            VoiceClip(f.absolutePath, all.size * 1000L / rate)
+        }
+    }
+
+    fun release() {
+        english?.release(); english = null
+        hindi?.release(); hindi = null
+    }
+
+    // ---------------------------------------------------------------- text shaping
+
+    private data class Phrase(val text: String, val longPause: Boolean)
+
+    /** Turns chat text into something that sounds spoken. */
+    fun spokenText(raw: String, style: VoiceStyle): String {
+        var t = raw
+        val sounds = mapOf(
+            "giggl" to "hehe...", "laugh" to "haha...", "chuckl" to "heh...", "sigh" to "hhh...",
+            "moan" to "mmmh... ahh...", "gasp" to "ah!", "bites lip" to "mmm...", "whisper" to "...",
+            "kiss" to "mwah...", "smirk" to "hmm...", "blush" to "umm...", "purr" to "mmmm...", "breath" to "hhh...",
+        )
+        t = Regex("\\*([^*]+)\\*").replace(t) { m ->
+            val a = m.groupValues[1].lowercase()
+            sounds.entries.firstOrNull { a.contains(it.key) }?.value ?: " "
+        }
+        t = t.replace(Regex("[\\p{So}\\p{Cn}\\uFE0F\\u200D]"), "") // emoji
+        t = t.replace(Regex("(?i)\\blol\\b"), "haha").replace(Regex("(?i)\\bomg\\b"), "oh my god")
+        t = t.replace(Regex("(?i)\\bu\\b"), "you").replace(Regex("(?i)\\bur\\b"), "your")
+        t = t.replace("…", "...").replace(Regex("\\s+"), " ").trim()
+        if (style == VoiceStyle.SEDUCTIVE || style == VoiceStyle.WHISPER || style == VoiceStyle.DIRTY) {
+            // Slow, breathy delivery: soften sentence ends into trailing pauses.
+            t = t.replace(Regex("\\.(\\s|$)"), "...$1")
+        }
+        return t
+    }
+
+    private fun phrases(t: String): List<Phrase> {
+        val parts = Regex("(?<=[.!?…])\\s+|(?<=,)\\s+(?=\\S{12,})").split(t)
+            .map { it.trim() }.filter { it.isNotEmpty() && it.any(Char::isLetterOrDigit) }
+        return parts.map { Phrase(it, it.endsWith("...")) }.ifEmpty { listOf(Phrase(t.ifBlank { "mm" }, false)) }
+    }
+
+    // ---------------------------------------------------------------- audio helpers
+
+    private fun trimSilence(a: FloatArray): FloatArray {
+        val th = 0.01f
+        var s = 0; var e = a.size - 1
+        while (s < e && abs(a[s]) < th) s++
+        while (e > s && abs(a[e]) < th) e--
+        val pad = 1200
+        return a.copyOfRange((s - pad).coerceAtLeast(0), (e + pad).coerceAtMost(a.size))
+    }
+
+    /** A pause with a faint, filtered-noise breath for intimate styles. */
+    private fun breath(rate: Int, ms: Int, style: VoiceStyle): FloatArray {
+        val n = rate * ms / 1000
+        val out = FloatArray(n)
+        val breathy = style == VoiceStyle.SEDUCTIVE || style == VoiceStyle.DIRTY || style == VoiceStyle.WHISPER
+        if (breathy && ms > 300) {
+            val len = (n * 0.55).toInt()
+            val start = (n - len) / 2
+            var lp = 0f
+            for (i in 0 until len) {
+                val env = kotlin.math.sin(Math.PI * i / len).toFloat()
+                lp = lp * 0.92f + (Random.nextFloat() * 2 - 1) * 0.08f
+                out[start + i] = lp * env * 0.18f
+            }
+        }
+        return out
+    }
+
+    private fun concat(parts: List<FloatArray>): FloatArray {
+        val all = FloatArray(parts.sumOf { it.size })
+        var p = 0
+        parts.forEach { System.arraycopy(it, 0, all, p, it.size); p += it.size }
+        return all
+    }
+
+    private fun writeWav(f: File, samples: FloatArray, rate: Int) {
+        val dataLen = samples.size * 2
+        RandomAccessFile(f, "rw").use { r ->
+            r.setLength(0)
+            val b = java.nio.ByteBuffer.allocate(44 + dataLen).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            b.put("RIFF".toByteArray()).putInt(36 + dataLen).put("WAVE".toByteArray())
+            b.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+            b.put("data".toByteArray()).putInt(dataLen)
+            samples.forEach { b.putShort((it.coerceIn(-1f, 1f) * 32767).toInt().toShort()) }
+            r.write(b.array())
+        }
+    }
+
+    companion object {
+        /** Speaker order of kokoro-multi-lang-v1_0 (model metadata "speaker_names"). */
+        val SPEAKERS = ("af_alloy,af_aoede,af_bella,af_heart,af_jessica,af_kore,af_nicole,af_nova,af_river,af_sarah,af_sky," +
+            "am_adam,am_echo,am_eric,am_fenrir,am_liam,am_michael,am_onyx,am_puck,am_santa,bf_alice,bf_emma,bf_isabella," +
+            "bf_lily,bm_daniel,bm_fable,bm_george,bm_lewis,ef_dora,em_alex,ff_siwis,hf_alpha,hf_beta,hm_omega,hm_psi,if_sara," +
+            "im_nicola,jf_alpha,jf_gongitsune,jf_nezumi,jf_tebukuro,jm_kumo,pf_dora,pm_alex,pm_santa,zf_xiaobei,zf_xiaoni," +
+            "zf_xiaoxiao,zf_xiaoyi,zm_yunjian,zm_yunxi,zm_yunxia,zm_yunyang,em_santa").split(",")
+
+        val FEMALE_VOICES = SPEAKERS.filter { it[1] == 'f' && it[0] in "abh" }
+
+        fun speakerId(name: String) = SPEAKERS.indexOf(name).takeIf { it >= 0 } ?: 3
+    }
+}

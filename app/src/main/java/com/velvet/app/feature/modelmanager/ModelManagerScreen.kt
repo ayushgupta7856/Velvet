@@ -40,6 +40,8 @@ class ModelManagerViewModel @Inject constructor(
     val device = manager.device
     val specs: List<ModelSpec> = manager.catalog.chat
     val embedSpec: ModelSpec? = manager.catalog.embedding
+    val voiceSpec: ModelSpec? = manager.catalog.voice
+    val imageSpec: ModelSpec? = manager.catalog.image
     var importing by mutableStateOf<String?>(null)
         private set
 
@@ -100,6 +102,18 @@ fun ModelManagerContent(compact: Boolean, vm: ModelManagerViewModel = hiltViewMo
             recommended = spec.id == recommended, wifiOnly = settings.wifiOnly,
             customUrl = settings.customModelUrl.takeIf { it.isNotBlank() && spec.id == recommended })
     }
+    vm.voiceSpec?.let { spec ->
+        Text("Voice notes", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+        Text("Lets characters send you voice messages in their own voice. Runs offline.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ModelCard(vm, spec, active = vm.installed(spec), recommended = true, wifiOnly = settings.wifiOnly, customUrl = null)
+    }
+    vm.imageSpec?.let { spec ->
+        Text("Pictures", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+        Text("Lets characters send you photos of themselves, made on your phone. Needs 6 GB+ RAM.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ModelCard(vm, spec, active = vm.installed(spec), recommended = vm.device.totalRamGb >= 5.5, wifiOnly = settings.wifiOnly, customUrl = null)
+    }
     vm.embedSpec?.let { spec ->
         Text("Memory search", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
         Text("Optional small model that makes memory recall smarter. Without it a simpler built-in search is used.",
@@ -151,7 +165,7 @@ private fun ModelCard(vm: ModelManagerViewModel, spec: ModelSpec, active: Boolea
                 Text(spec.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (active) Icon(Icons.Default.CheckCircle, "In use", tint = MaterialTheme.colorScheme.primary)
             }
-            Text("${spec.sizeBytes / 1_000_000} MB" + (if (recommended) " · recommended for your phone" else "") +
+            Text("${spec.sizeBytes / 1_000_000} MB" + (if (recommended && spec.archive.isEmpty() && spec.id in vm.specs.map { it.id }) " · recommended for your phone" else "") +
                 (if (tooBig) " · may be too large for this phone" else ""),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             progress?.let { p ->
