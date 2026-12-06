@@ -1,0 +1,138 @@
+name: Portraits XL (best quality)
+
+# Best-quality portraits: SDXL realistic model, several versions per character,
+# face-fix pass and 4x UltraSharp upscale. Results go to portrait_candidates/<model>/
+# (NOT into the app) so the owner can pick; picked ones are copied into the app later.
+# Very slow on CPU (hours) — run it while the repository is public (free minutes).
+on:
+  workflow_dispatch:
+    inputs:
+      characters:
+        description: "Character ids, comma separated (all = every character)"
+        default: "emily,kavya,hailey"
+      versions:
+        description: "Versions (seeds) per character"
+        default: "1"
+      model:
+        description: "realvis | epic | juggernaut"
+        default: "realvis"
+      steps:
+        description: "Sampling steps"
+        default: "30"
+      face_fix:
+        type: boolean
+        default: true
+      upscale:
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: m
+        run: |
+          C="${{ inputs.characters }}"; [ "$C" = "all" ] && C=""
+          python3 tools/portraits/make_jobs_xl.py "$C" "${{ inputs.versions }}" > jobs.jsonl
+          python3 -c "import json;print('matrix='+json.dumps({'include':[{'id':j['id'],'n':j['n']} for j in map(json.loads,open('jobs.jsonl'))]}))" >> $GITHUB_OUTPUT
+          wc -l jobs.jsonl
+
+  tool:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: bin
+          key: sdpro-${{ hashFiles('imagegen/build.gradle.kts', 'tools/portraits/*.cpp', 'tools/portraits/CMakeLists.txt') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y ninja-build > /dev/null
+          SD=$RUNNER_TEMP/sd; git init -q $SD && cd $SD
+          git remote add origin https://github.com/leejet/stable-diffusion.cpp
+          COMMIT=$(grep -oE 'sdCommit = "[0-9a-f]+"' $GITHUB_WORKSPACE/imagegen/build.gradle.kts | cut -d'"' -f2)
+          git fetch -q --depth 1 origin $COMMIT && git checkout -q FETCH_HEAD && git submodule update --init --depth 1 ggml
+          cmake -S $GITHUB_WORKSPACE/tools/portraits -B $RUNNER_TEMP/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_SRC_DIR=$SD \
+            -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
+          cmake --build $RUNNER_TEMP/build -j4 --target sdgen sdpro
+          mkdir -p $GITHUB_WORKSPACE/bin && cp $RUNNER_TEMP/build/sdgen $RUNNER_TEMP/build/sdpro $GITHUB_WORKSPACE/bin/
+      - uses: actions/upload-artifact@v4
+        with: { name: sdpro, path: bin/, retention-days: 1 }
+
+  render:
+    needs: [plan, tool]
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: sdpro, path: bin }
+      - name: Models
+        run: |
+          chmod +x bin/*
+          pip install -q opencv-python-headless pillow
+          echo "MODEL=$(python3 tools/portraits/fetch.py ${{ inputs.model }} $RUNNER_TEMP)" >> $GITHUB_ENV
+          if [ "${{ inputs.upscale }}" = "true" ]; then echo "UPSCALER=$(python3 tools/portraits/fetch.py upscaler $RUNNER_TEMP)" >> $GITHUB_ENV; fi
+      - name: Render
+        run: |
+          set -e
+          ID=${{ matrix.id }}; N=${{ matrix.n }}; O=$RUNNER_TEMP/o; mkdir -p $O out
+          python3 tools/portraits/make_jobs_xl.py "$ID" "$N" | tail -1 > job.json
+          J() { python3 -c "import json;print(json.load(open('job.json'))['$1'])"; }
+          C() { python3 -c "import json;print(json.load(open('tools/portraits/xl_models.json'))['${{ inputs.model }}']['$1'])"; }
+          SEED=$(J seed); CFG=$(C cfg); SAMPLER=$(C sampler); SCHED=$(C scheduler); T=$(nproc)
+          echo "== base image"; bin/sdpro gen "$MODEL" $O/base.ppm $SEED 832 1216 ${{ inputs.steps }} $CFG $SAMPLER $SCHED $T "$(J prompt)" "$(J negative)"
+          cp $O/base.ppm $O/final.ppm
+          if [ "${{ inputs.face_fix }}" = "true" ]; then
+            python3 tools/portraits/facefix.py crop $O/base.ppm $O/face.ppm $O/box.json
+            if grep -q '"found": true' $O/box.json; then
+              echo "== face fix"; bin/sdpro img2img "$MODEL" $O/face_fixed.ppm $SEED $O/face.ppm 0.35 ${{ inputs.steps }} $CFG $SAMPLER $SCHED $T "$(J face_prompt)" "$(J negative)"
+              python3 tools/portraits/facefix.py paste $O/base.ppm $O/face_fixed.ppm $O/box.json $O/final.ppm
+            fi
+          fi
+          if [ -n "$UPSCALER" ]; then
+            echo "== upscale"; bin/sdpro upscale "$UPSCALER" $O/final.ppm $O/final4x.ppm $T
+          fi
+          python3 - "$ID" "$N" <<'PY'
+          import os, sys
+          from PIL import Image
+          i, n, o = sys.argv[1], sys.argv[2], os.environ["RUNNER_TEMP"] + "/o"
+          Image.open(o + "/base.ppm").save(f"out/{i}_{n}_base.webp", "WEBP", quality=90)
+          final = o + ("/final4x.ppm" if os.path.exists(o + "/final4x.ppm") else "/final.ppm")
+          im = Image.open(final).convert("RGB")
+          im.resize((1248, 1824), Image.LANCZOS).save(f"out/{i}_{n}.webp", "WEBP", quality=92, method=6)
+          PY
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: "cand-${{ matrix.id }}-${{ matrix.n }}", path: out, retention-days: 14 }
+
+  commit:
+    needs: render
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { pattern: "cand-*", path: dl, merge-multiple: true }
+      - name: Commit candidates
+        run: |
+          D=portrait_candidates/${{ inputs.model }}; mkdir -p $D
+          cp dl/*.webp $D/ 2>/dev/null || { echo "nothing rendered"; exit 1; }
+          ls $D
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add portrait_candidates
+          git diff --cached --quiet && exit 0
+          git commit -m "Portrait candidates (${{ inputs.model }})"
+          for i in 1 2 3; do git pull --rebase -q origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && break; sleep 5; done

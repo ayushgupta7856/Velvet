@@ -12,3 +12,4 @@ build/
 *.keystore
 !app/debug.keystore
 keystore.properties
+tools/portraits/.yunet.onnx
