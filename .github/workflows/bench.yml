@@ -1,0 +1,51 @@
+name: Chat speed benchmark (ARM64)
+
+# Replays a 4-message chat through the app's real engine code on an ARM64 machine
+# (same CPU family as phones) and prints per-message latency and cache reuse.
+on:
+  workflow_dispatch:
+    inputs:
+      tiers:
+        description: "Model tiers to test (lite,standard,pro)"
+        default: "lite,standard"
+      threads:
+        description: "CPU threads"
+        default: "4"
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [lite, standard, pro]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Skip tiers not requested
+        id: want
+        run: echo "${{ inputs.tiers }}" | tr ',' '\n' | grep -qx "${{ matrix.tier }}" && echo "run=1" >> $GITHUB_OUTPUT || echo "skip"
+      - name: Build benchmark (app engine code + pinned llama.cpp)
+        if: steps.want.outputs.run
+        run: |
+          sudo apt-get install -y ninja-build > /dev/null
+          TAG=$(grep -oE 'llamaCppTag = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          curl -sL https://github.com/ggml-org/llama.cpp/archive/refs/tags/$TAG.tar.gz | tar xz -C $RUNNER_TEMP
+          cmake -S tools/bench -B $RUNNER_TEMP/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_SRC_DIR=$RUNNER_TEMP/llama.cpp-$TAG -DGGML_NATIVE=ON
+          cmake --build $RUNNER_TEMP/b -j4 --target bench
+          lscpu | grep -E "Model name|^CPU\(s\)|Flags" | cut -c1-200
+      - name: Download model
+        if: steps.want.outputs.run
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          s = [m for m in json.load(open("app/src/main/assets/models.json"))["chat"] if m["id"] == "${{ matrix.tier }}"][0]
+          out = os.environ["RUNNER_TEMP"] + "/model.gguf"
+          urllib.request.urlretrieve(s["url"], out); print(s["title"], os.path.getsize(out))
+          open(os.environ["GITHUB_ENV"], "a").write(f"CTX={s['context_length']}\n")
+          PY
+      - name: Run 4-message chat
+        if: steps.want.outputs.run
+        run: |
+          python3 tools/bench/make_script.py app/src/main/assets/characters/emily.json > script.txt
+          $RUNNER_TEMP/b/bench $RUNNER_TEMP/model.gguf $CTX ${{ inputs.threads }} script.txt 160 2>/dev/null | tee result.txt
+          grep TURN result.txt >> $GITHUB_STEP_SUMMARY

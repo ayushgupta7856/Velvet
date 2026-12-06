@@ -36,7 +36,7 @@ endif()
 
 add_subdirectory(${LLAMA_SRC_DIR} build-llama)
 
-add_library(velvet_llama SHARED velvet_llama.cpp)
+add_library(velvet_llama SHARED velvet_llama.cpp engine_core.cpp)
 target_include_directories(velvet_llama PRIVATE ${LLAMA_SRC_DIR}/include ${LLAMA_SRC_DIR}/ggml/include)
 target_link_libraries(velvet_llama PRIVATE llama ggml)
 if(ANDROID)
