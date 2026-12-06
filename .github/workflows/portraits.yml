@@ -39,7 +39,7 @@ jobs:
           cmake -S $GITHUB_WORKSPACE/tools/portraits -B $RUNNER_TEMP/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_SRC_DIR=$SD \
             -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
           cmake --build $RUNNER_TEMP/build -j4 --target sdgen
-          mkdir -p bin && cp $RUNNER_TEMP/build/sdgen bin/
+          mkdir -p $GITHUB_WORKSPACE/bin && cp $RUNNER_TEMP/build/sdgen $GITHUB_WORKSPACE/bin/ && ldd $GITHUB_WORKSPACE/bin/sdgen
       - uses: actions/upload-artifact@v4
         with: { name: sdgen, path: bin/sdgen, retention-days: 1 }
 
