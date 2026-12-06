@@ -61,17 +61,19 @@ class ImageEngine @Inject constructor(
     fun buildPrompt(p: Persona, scene: String, explicitAllowed: Boolean): Pair<String, String> {
         val look = p.appearance.ifBlank { "Indian woman, long dark hair, brown eyes" }
         val cleanScene = scene.replace(Regex("\\b(girl|teen\\w*|young|little|petite girl|kid\\w*|child\\w*|school\\w*|minor\\w*|loli\\w*)\\b", RegexOption.IGNORE_CASE), "")
-        val prompt = "RAW photo, candid photo of a beautiful ${p.age} year old woman, $look, $cleanScene, " +
+        // Pictures always show a clearly adult woman (at least 22 in looks), whatever her stated age.
+        val imgAge = maxOf(p.age, 22)
+        val prompt = "RAW photo, candid photo of a beautiful $imgAge year old adult woman, $look, $cleanScene, " +
             "natural skin texture, visible skin pores, natural imperfections, realistic eyes, natural hair strands, " +
             "shot on iPhone 15, natural lighting, slight film grain, unedited, real photo"
         val negative = buildString {
-            append("child, children, kid, teen, teenager, underage, minor, young girl, loli, school uniform, flat chest, ")
+            append("(child, children, kid, teen, teenager, underage, minor, young girl, childlike face, loli:1.5), school uniform, flat chest, ")
             append("ugly, old, wrinkles, double chin, ")
             append("airbrushed, overly smooth skin, beauty filter, cgi, 3d render, digital art, cartoon, anime, painting, illustration, ")
             append("doll, plastic skin, waxy skin, oversaturated, hdr, glamour retouching, perfect symmetrical face, ")
             append("deformed, bad anatomy, extra fingers, extra limbs, missing fingers, mutated hands, disfigured face, ")
             append("blurry, lowres, watermark, text, logo, frame, man, male")
-            if (!explicitAllowed) append(", nude, naked, nipples, genitals, nsfw")
+            if (!explicitAllowed) append(", (nude, naked, topless, nipples, genitals, nsfw:1.6)")
         }
         return prompt to negative
     }
