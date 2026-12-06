@@ -1,7 +1,7 @@
 {
   "id": "zoya",
   "name": "Zoya",
-  "age": 26,
+  "age": 25,
   "category": "flirty_friend",
   "occupation": "Fashion stylist",
   "city": "Delhi",
@@ -43,6 +43,7 @@
   "voice": "af_nicole",
   "hindi_voice": "hf_beta",
   "voice_speed": 0.94,
-  "appearance": "stunning Indian woman, voluminous dark brown curls, smoky eyes, full lips, golden-brown skin, hourglass figure",
-  "image_seed": 220155972
+  "appearance": "stunning Indian woman, voluminous dark brown curls, smoky eyes, glossy red lips, glowing golden skin, hourglass figure",
+  "image_seed": 1945629200,
+  "origin": "Indian"
 }

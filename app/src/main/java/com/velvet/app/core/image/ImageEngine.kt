@@ -61,10 +61,12 @@ class ImageEngine @Inject constructor(
     fun buildPrompt(p: Persona, scene: String, explicitAllowed: Boolean): Pair<String, String> {
         val look = p.appearance.ifBlank { "Indian woman, long dark hair, brown eyes" }
         val cleanScene = scene.replace(Regex("\\b(girl|teen\\w*|young|little|petite girl|kid\\w*|child\\w*|school\\w*|minor\\w*|loli\\w*)\\b", RegexOption.IGNORE_CASE), "")
-        val prompt = "RAW photo, amateur smartphone photo, ${p.age} year old adult woman, $look, $cleanScene, " +
-            "detailed face, natural skin texture, realistic eyes, sharp focus, soft natural lighting, high quality"
+        val prompt = "professional photo, beautiful ${p.age} year old woman, $look, $cleanScene, " +
+            "gorgeous face, perfect symmetrical face, flawless glowing skin, detailed beautiful eyes, long eyelashes, " +
+            "glossy lips, light natural makeup, 85mm lens, soft lighting, shallow depth of field, ultra realistic, high detail"
         val negative = buildString {
             append("child, children, kid, teen, teenager, underage, minor, young girl, loli, school uniform, flat chest, ")
+            append("ugly, plain, average looking, old, wrinkles, acne, blemishes, bad skin, tired eyes, double chin, ")
             append("cartoon, anime, 3d render, painting, illustration, drawing, doll, plastic skin, ")
             append("deformed, bad anatomy, extra fingers, extra limbs, missing fingers, mutated hands, disfigured face, ")
             append("blurry, lowres, watermark, text, logo, frame, man, male")
@@ -96,8 +98,8 @@ class ImageEngine @Inject constructor(
             val seed = (p.imageSeed + extraSeed) and 0x7fffffff
             val rgb = StableDiffusion.nativeGenerate(
                 handle, prompt, negative, WIDTH, HEIGHT,
-                steps = if (fast) 7 else 22,
-                cfg = if (fast) 1.0f else 5.5f,
+                steps = if (fast) 8 else 22,
+                cfg = if (fast) 2.0f else 5.5f,
                 seed = seed,
                 sampler = if (fast) "lcm" else "dpm++2m",
                 scheduler = if (fast) "" else "karras",

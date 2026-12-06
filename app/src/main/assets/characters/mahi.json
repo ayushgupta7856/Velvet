@@ -1,7 +1,7 @@
 {
   "id": "mahi",
   "name": "Mahi",
-  "age": 27,
+  "age": 23,
   "category": "close_friend",
   "occupation": "Chef",
   "city": "Kolkata",
@@ -43,6 +43,7 @@
   "voice": "af_alloy",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.03,
-  "appearance": "curvy Bengali woman, thick wavy black hair, large kohl-lined eyes, dusky skin, red bindi",
-  "image_seed": 237847116
+  "appearance": "gorgeous Bengali woman, thick wavy black hair, large kohl-lined eyes, glowing golden skin, full red lips",
+  "image_seed": 1963320344,
+  "origin": "Indian"
 }

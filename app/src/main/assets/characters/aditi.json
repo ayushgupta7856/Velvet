@@ -1,7 +1,7 @@
 {
   "id": "aditi",
   "name": "Dr. Aditi",
-  "age": 34,
+  "age": 26,
   "category": "health",
   "occupation": "General physician",
   "city": "Mumbai",
@@ -42,6 +42,7 @@
   "voice": "af_sarah",
   "hindi_voice": "hf_alpha",
   "voice_speed": 0.98,
-  "appearance": "Indian woman in her thirties, dark hair in a low bun, kind intelligent eyes, wheatish skin, rimless glasses",
-  "image_seed": 1185085364
+  "appearance": "beautiful Indian woman, dark hair in a low bun, kind intelligent eyes, fair flawless skin, soft rosy glossy lips, rimless glasses",
+  "image_seed": 1222078232,
+  "origin": "Indian"
 }

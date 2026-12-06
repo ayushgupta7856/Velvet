@@ -1,7 +1,7 @@
 {
   "id": "naina",
   "name": "Naina",
-  "age": 28,
+  "age": 25,
   "category": "girlfriend",
   "occupation": "Lawyer",
   "city": "Hyderabad",
@@ -43,6 +43,7 @@
   "voice": "af_kore",
   "hindi_voice": "hf_alpha",
   "voice_speed": 0.98,
-  "appearance": "Indian woman with a sharp jawline, straight long black hair, intelligent dark eyes behind thin gold glasses, medium brown skin",
-  "image_seed": 815597070
+  "appearance": "beautiful Indian woman, long glossy black hair, elegant sharp features, big dark eyes behind thin gold glasses, light flawless skin, red lips",
+  "image_seed": 852589938,
+  "origin": "Indian"
 }
