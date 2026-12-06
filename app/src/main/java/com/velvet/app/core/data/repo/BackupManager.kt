@@ -83,7 +83,7 @@ class BackupManager @Inject constructor(
     }
 
     /** Removes chats, memories, profile, settings and the database key, then restarts the app. */
-    suspend fun deleteAllData(alsoModels: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun deleteAllData(alsoModels: Boolean): Unit = withContext(Dispatchers.IO) {
         runCatching { engine.unload() }
         runCatching { db.clearAllTables() }
         db.close()
