@@ -40,6 +40,9 @@ class ChatRepository @Inject constructor(
     suspend fun addUser(cid: String, text: String): Long =
         messages.insert(MessageEntity(characterId = cid, fromUser = true, text = text))
 
+    suspend fun addGroupReply(groupId: String, speakerId: String, text: String): Long =
+        messages.insert(MessageEntity(characterId = groupId, fromUser = false, text = text, speakerId = speakerId))
+
     suspend fun addReply(cid: String, text: String, proactive: Boolean = false): Long =
         messages.insert(MessageEntity(characterId = cid, fromUser = false, text = text,
             alternates = json.encodeToString(listSer, listOf(text)), proactive = proactive))

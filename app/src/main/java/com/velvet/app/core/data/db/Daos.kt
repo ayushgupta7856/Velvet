@@ -55,7 +55,7 @@ interface MessageDao {
 
     @Query(
         "SELECT m.characterId AS characterId, m.text AS text, m.fromUser AS fromUser, m.createdAt AS createdAt " +
-            "FROM messages m JOIN (SELECT characterId, MAX(id) AS mx FROM messages GROUP BY characterId) t " +
+            "FROM messages m JOIN (SELECT characterId, MAX(id) AS mx FROM messages WHERE characterId NOT LIKE 'group_%' GROUP BY characterId) t " +
             "ON m.id = t.mx ORDER BY m.createdAt DESC"
     )
     fun previews(): Flow<List<ChatPreview>>
@@ -142,5 +142,23 @@ interface CustomCharacterDao {
     suspend fun delete(id: String)
 
     @Query("DELETE FROM custom_characters")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface GroupDao {
+    @Query("SELECT * FROM groups ORDER BY createdAt DESC")
+    fun observe(): Flow<List<GroupEntity>>
+
+    @Query("SELECT * FROM groups WHERE id = :id")
+    suspend fun get(id: String): GroupEntity?
+
+    @Upsert
+    suspend fun upsert(g: GroupEntity)
+
+    @Query("DELETE FROM groups WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM groups")
     suspend fun deleteAll()
 }

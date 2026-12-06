@@ -19,6 +19,8 @@ data class MessageEntity(
     val kind: String = "text",
     val mediaPath: String? = null,
     val durationMs: Long = 0,
+    /** In group chats: which character wrote this reply. */
+    val speakerId: String? = null,
 ) {
     val isVoice get() = kind == "voice"
     val isImage get() = kind == "image"
@@ -69,3 +71,14 @@ data class CustomCharacterEntity(
     val json: String,
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "groups")
+data class GroupEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    /** Comma-separated character ids (2–3). */
+    val memberIds: String,
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val members: List<String> get() = memberIds.split(",").filter { it.isNotBlank() }
+}

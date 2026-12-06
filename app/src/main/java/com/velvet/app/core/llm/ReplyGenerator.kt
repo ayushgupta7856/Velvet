@@ -110,6 +110,49 @@ class ReplyGenerator @Inject constructor(
         return GenerationResult(fallback, emptyList(), true)
     }
 
+    /**
+     * Group chat: [speaker] replies in a conversation with him and the other [members].
+     * Her own past lines are "assistant" turns; everyone else's are "user" turns prefixed with a name.
+     */
+    suspend fun generateGroup(
+        speaker: Persona,
+        members: List<Persona>,
+        history: List<MessageEntity>,
+        onPartial: (String) -> Unit = {},
+    ): String {
+        if (!modelManager.ensureLoaded()) throw LlmException("No AI model installed. Download one in Settings → AI model.")
+        val s = settingsRepo.current()
+        val others = members.filter { it.id != speaker.id }
+        val names = members.associate { it.id to it.name.substringBefore(' ') }
+        val note = "This is a GROUP CHAT between him, you (${speaker.name}) and ${others.joinToString(" and ") { it.name }}. " +
+            "${others.joinToString("; ") { "${it.name} is ${it.age}, ${it.occupation}, ${it.tagline}" }}. " +
+            "Write only your own next message as ${speaker.name.substringBefore(' ')}, short, in your own style. " +
+            "You can react to, tease or agree with the others. Never write lines for anyone else and never prefix your name."
+        val query = history.lastOrNull { it.fromUser }?.text.orEmpty()
+        val (base, _) = buildTurns(speaker, emptyList(), query, note, s.maxReplyTokens)
+        val turns = ArrayList<ChatTurn>(base.take(1))
+        for (m in history.takeLast(30)) {
+            val mine = !m.fromUser && m.speakerId == speaker.id
+            val text = if (mine) m.text else (if (m.fromUser) "Him: " else "${names[m.speakerId] ?: "Someone"}: ") + m.text
+            val role = if (mine) Role.ASSISTANT else Role.USER
+            if (turns.size > 1 && turns.last().role == role) {
+                turns[turns.lastIndex] = ChatTurn(role, turns.last().content + "\n" + text)
+            } else turns.add(ChatTurn(role, text))
+        }
+        if (turns.size == 1 || turns[1].role != Role.USER) turns.add(1, ChatTurn(Role.USER, "(group chat starts)"))
+        if (turns.last().role == Role.ASSISTANT) turns.add(ChatTurn(Role.USER, "(your turn)"))
+        val prompt = engine.formatPrompt(turns, true)
+        val sb = StringBuilder()
+        engine.generate(prompt, sampling(speaker, s.maxReplyTokens, s.temperatureOffset)).collect { chunk ->
+            sb.append(chunk)
+            onPartial(PromptBuilder.visible(sb.toString(), speaker.name.substringBefore(' ')))
+        }
+        var text = PromptBuilder.clean(sb.toString(), speaker.name.substringBefore(' '))
+        names.values.forEach { n -> Regex("\\n\\s*${Regex.escape(n)}\\s*:").find(text)?.let { text = text.substring(0, it.range.first).trim() } }
+        val verdict = safety.checkOutput(text)
+        return if (verdict is OutputVerdict.Fail && verdict.rule != null) safety.deflect(verdict.rule, speaker.petNames.firstOrNull()) else text
+    }
+
     /** One-off completion used by background jobs (memory extraction, summaries). */
     suspend fun complete(system: String, user: String, maxTokens: Int = 300, temperature: Float = 0.3f): String {
         if (!modelManager.ensureLoaded()) throw LlmException("No model")

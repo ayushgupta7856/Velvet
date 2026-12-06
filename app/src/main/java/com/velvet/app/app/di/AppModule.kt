@@ -35,6 +35,7 @@ object AppModule {
     @Provides fun stateDao(db: VelvetDatabase) = db.states()
     @Provides fun memoryDao(db: VelvetDatabase) = db.memories()
     @Provides fun customDao(db: VelvetDatabase) = db.customCharacters()
+    @Provides fun groupDao(db: VelvetDatabase) = db.groups()
 
     @Provides
     @Singleton

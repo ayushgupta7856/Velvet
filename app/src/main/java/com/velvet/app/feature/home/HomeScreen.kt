@@ -28,6 +28,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.velvet.app.core.data.db.ChatPreview
 import com.velvet.app.core.data.db.ConversationStateEntity
+import com.velvet.app.core.data.db.GroupDao
+import com.velvet.app.core.data.db.GroupEntity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.velvet.app.core.data.model.Category
 import com.velvet.app.core.data.model.Persona
 import com.velvet.app.core.data.repo.CharacterRepository
@@ -62,7 +66,16 @@ class HomeViewModel @Inject constructor(
     private val chats: ChatRepository,
     private val relationship: RelationshipEngine,
     private val modelManager: ModelManager,
+    private val groupDao: GroupDao,
 ) : ViewModel() {
+    val groups: StateFlow<List<GroupEntity>> = groupDao.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun createGroup(name: String, ids: List<String>, open: (String) -> Unit) = viewModelScope.launch {
+        val id = "group_${System.currentTimeMillis()}"
+        groupDao.upsert(GroupEntity(id, name.ifBlank { "Group chat" }, ids.joinToString(",")))
+        open(id)
+    }
+
     val items: StateFlow<List<HomeItem>> = combine(characters.visible, chats.observeStates()) { list, states ->
         val byId = states.associateBy { it.characterId }
         list.map { HomeItem(it, byId[it.id], relationship.availability(it)) }
@@ -88,6 +101,7 @@ fun HomeScreen(
     onOpenUserProfile: () -> Unit,
     onDataWiped: () -> Unit,
     onCreateCharacter: () -> Unit,
+    onOpenGroup: (String) -> Unit = {},
     vm: HomeViewModel = hiltViewModel(),
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -110,7 +124,7 @@ fun HomeScreen(
         Box(Modifier.padding(pad)) {
             when (tab) {
                 0 -> CharactersTab(vm, onOpenCharacter, onOpenModels)
-                1 -> ChatsTab(vm, onOpenChat)
+                1 -> ChatsTab(vm, onOpenChat, onOpenGroup)
                 else -> SettingsScreen(onOpenModels = onOpenModels, onOpenUserProfile = onOpenUserProfile, onDataWiped = onDataWiped)
             }
         }
@@ -223,10 +237,33 @@ private fun CharacterCard(item: HomeItem, onClick: () -> Unit, onFav: () -> Unit
 }
 
 @Composable
-private fun ChatsTab(vm: HomeViewModel, onOpenChat: (String) -> Unit) {
+private fun ChatsTab(vm: HomeViewModel, onOpenChat: (String) -> Unit, onOpenGroup: (String) -> Unit) {
     val previews by vm.previews.collectAsState()
+    val groups by vm.groups.collectAsState()
+    val items by vm.items.collectAsState()
+    var newGroup by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text("Chats", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Chats", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp).weight(1f))
+            TextButton(onClick = { newGroup = true }) { Text("New group") }
+        }
+        groups.forEach { g ->
+            val members = g.members.mapNotNull { id -> items.firstOrNull { it.persona.id == id }?.persona }
+            ListItem(
+                modifier = Modifier.clickable { onOpenGroup(g.id) },
+                leadingContent = {
+                    Box(Modifier.size(48.dp)) {
+                        members.take(2).forEachIndexed { i, p -> Avatar(p, 32.dp, modifier = Modifier.offset((i * 16).dp, (i * 16).dp)) }
+                    }
+                },
+                headlineContent = { Text(g.name) },
+                supportingContent = { Text(members.joinToString { it.name.substringBefore(' ') }) },
+            )
+        }
+        if (newGroup) NewGroupDialog(items.map { it.persona }, onDismiss = { newGroup = false }) { name, ids ->
+            newGroup = false
+            vm.createGroup(name, ids, onOpenGroup)
+        }
         if (previews.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No conversations yet. Pick a character to start.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -254,4 +291,32 @@ private fun ChatsTab(vm: HomeViewModel, onOpenChat: (String) -> Unit) {
         }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NewGroupDialog(all: List<Persona>, onDismiss: () -> Unit, onCreate: (String, List<String>) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    val picked = remember { mutableStateListOf<String>() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New group chat") },
+        text = {
+            Column {
+                OutlinedTextField(name, { name = it }, label = { Text("Group name") }, singleLine = true)
+                Text("Pick 2 or 3 characters", Modifier.padding(top = 8.dp))
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        all.forEach { p ->
+                            FilterChip(selected = p.id in picked, onClick = {
+                                if (p.id in picked) picked.remove(p.id) else if (picked.size < 3) picked.add(p.id)
+                            }, label = { Text(p.name.substringBefore(' ')) })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onCreate(name.trim(), picked.toList()) }, enabled = picked.size in 2..3) { Text("Create") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

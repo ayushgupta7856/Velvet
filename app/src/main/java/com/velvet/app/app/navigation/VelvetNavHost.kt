@@ -9,6 +9,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.velvet.app.feature.chat.ChatScreen
 import com.velvet.app.feature.create.CreateCharacterScreen
+import com.velvet.app.feature.group.GroupChatScreen
 import com.velvet.app.feature.home.HomeScreen
 import com.velvet.app.feature.memories.MemoriesScreen
 import com.velvet.app.feature.modelmanager.ModelManagerScreen
@@ -61,6 +62,7 @@ fun VelvetNavHost(openCharacter: String?, onCharacterOpened: () -> Unit) {
                 onOpenModels = { nav.navigate(Routes.MODELS) },
                 onOpenUserProfile = { nav.navigate(Routes.USER_PROFILE) },
                 onCreateCharacter = { nav.navigate(Routes.create()) },
+                onOpenGroup = { nav.navigate("group/$it") },
                 onDataWiped = {
                     nav.navigate(Routes.ONBOARDING) { popUpTo(0) { inclusive = true } }
                 },
@@ -99,6 +101,9 @@ fun VelvetNavHost(openCharacter: String?, onCharacterOpened: () -> Unit) {
                 onBack = { nav.popBackStack(Routes.HOME, false) },
                 onSaved = { id -> nav.navigate(Routes.profile(id)) { popUpTo(Routes.HOME) } },
             )
+        }
+        composable("group/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+            GroupChatScreen(onBack = { nav.popBackStack() })
         }
         composable(Routes.MODELS) { ModelManagerScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.USER_PROFILE) { UserProfileScreen(onBack = { nav.popBackStack() }) }
