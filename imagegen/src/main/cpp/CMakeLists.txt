@@ -1,0 +1,43 @@
+cmake_minimum_required(VERSION 3.22.1)
+project("velvet_sd" C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(NOT DEFINED SD_SRC_DIR)
+    set(SD_SRC_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../../third_party/stable-diffusion.cpp)
+endif()
+if(NOT EXISTS ${SD_SRC_DIR}/CMakeLists.txt)
+    message(FATAL_ERROR "stable-diffusion.cpp not found at ${SD_SRC_DIR}. Run ./gradlew :imagegen:fetchSdCpp")
+endif()
+
+# Self-contained static build: its own ggml is linked into libvelvet_sd.so with all
+# symbols hidden, so it never clashes with llama.cpp's ggml in the same app.
+set(BUILD_SHARED_LIBS        OFF CACHE BOOL "" FORCE)
+set(SD_BUILD_SHARED_LIBS     OFF CACHE BOOL "" FORCE)
+set(SD_BUILD_EXAMPLES        OFF CACHE BOOL "" FORCE)
+set(SD_BUILD_PCH             OFF CACHE BOOL "" FORCE)
+set(SD_OPENSSL               OFF CACHE BOOL "" FORCE)
+set(SD_WEBP                  OFF CACHE BOOL "" FORCE)
+set(SD_WEBM                  OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE              OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP              OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE           OFF CACHE BOOL "" FORCE)
+set(GGML_CPU_KLEIDIAI        OFF CACHE BOOL "" FORCE)
+set(GGML_BACKEND_DL          OFF CACHE BOOL "" FORCE)
+if(ANDROID)
+    # Image generation is offered only on phones with dotprod (ARMv8.2+, every 6 GB+ phone).
+    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+endif()
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+add_subdirectory(${SD_SRC_DIR} build-sd)
+
+add_library(velvet_sd SHARED velvet_sd.cpp)
+target_include_directories(velvet_sd PRIVATE ${SD_SRC_DIR}/include)
+target_link_libraries(velvet_sd PRIVATE stable-diffusion)
+if(ANDROID)
+    target_link_libraries(velvet_sd PRIVATE android log)
+    target_link_options(velvet_sd PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,--gc-sections")
+endif()

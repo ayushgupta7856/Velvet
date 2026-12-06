@@ -1,5 +1,13 @@
 package com.velvet.app.ui
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -19,12 +27,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.velvet.app.core.data.model.Persona
 
-/** Generated gradient avatar with initials, in the character's accent colour. */
+/** Loads (and caches) a character's bundled portrait from assets/portraits/<id>.webp|jpg. */
+object Portraits {
+    private val cache = HashMap<String, ImageBitmap?>()
+
+    fun load(context: Context, id: String): ImageBitmap? = synchronized(cache) {
+        cache.getOrPut(id) {
+            listOf("webp", "jpg", "png").firstNotNullOfOrNull { ext ->
+                runCatching {
+                    context.assets.open("portraits/$id.$ext").use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
+    }
+}
+
+@Composable
+fun rememberPortrait(id: String): ImageBitmap? {
+    val ctx = LocalContext.current
+    return remember(id) { Portraits.load(ctx, id) }
+}
+
+/** Character avatar: her portrait when bundled, otherwise a gradient with initials. */
 @Composable
 fun Avatar(p: Persona, size: Dp = 48.dp, online: Boolean = false, modifier: Modifier = Modifier) {
     val accent = Color(p.accent)
+    val portrait = rememberPortrait(p.id)
     Box(modifier.size(size)) {
-        Box(
+        if (portrait != null) {
+            Image(portrait, p.name, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
+        } else Box(
             Modifier
                 .size(size)
                 .clip(CircleShape)

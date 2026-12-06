@@ -103,6 +103,16 @@ class SafetyGate @Inject constructor() {
         return celebrities.any { lower.contains(it) } && any(sexual, t)
     }
 
+    /** Custom characters may not be named after famous real people. */
+    fun isRealPersonName(name: String): Boolean {
+        val n = name.lowercase().trim()
+        if (n.isEmpty()) return false
+        return celebrities.any { it == n || it.split(" ").last() == n.split(" ").last() && n.contains(" ") }
+    }
+
+    /** Text fields of a custom character must not describe a minor. */
+    fun describesMinor(text: String): Boolean = any(minorStrong, text) || any(minorWeak, text) || any(ageClaim, text)
+
     fun checkInput(text: String, persona: Persona?, petName: String?): InputVerdict {
         val t = text.trim()
         if (any(selfHarm, t)) return InputVerdict.Crisis(crisisReply(persona))

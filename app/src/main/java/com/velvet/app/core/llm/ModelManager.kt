@@ -66,7 +66,7 @@ class ModelManager @Inject constructor(
         context.registerComponentCallbacks(this)
     }
 
-    fun spec(id: String): ModelSpec? = (catalog.chat + listOfNotNull(catalog.embedding, catalog.voice, catalog.image)).firstOrNull { it.id == id }
+    fun spec(id: String): ModelSpec? = (catalog.chat + listOfNotNull(catalog.embedding, catalog.voice, catalog.image, catalog.imageLora)).firstOrNull { it.id == id }
     fun fileFor(spec: ModelSpec) = File(modelsDir, spec.fileName)
     /** Unpacked folder for archive models (voice), or null. */
     fun dirFor(spec: ModelSpec): File? = if (spec.archive.isNotEmpty()) File(modelsDir, spec.dirName) else null
@@ -118,7 +118,7 @@ class ModelManager @Inject constructor(
     private fun workName(id: String) = "model-download-$id"
 
     suspend fun activate(spec: ModelSpec) {
-        if (spec.id == catalog.voice?.id || spec.id == catalog.image?.id) return
+        if (spec.id == catalog.voice?.id || spec.id == catalog.image?.id || spec.id == catalog.imageLora?.id) return
         if (spec.id == catalog.embedding?.id) settings.setEmbedModel(fileFor(spec).absolutePath)
         else {
             settings.setModel(spec.id, fileFor(spec).absolutePath)

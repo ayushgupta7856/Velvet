@@ -1,0 +1,3 @@
+-keep class com.velvet.imagegen.StableDiffusion { *; }
+-keep interface com.velvet.imagegen.StepCallback { *; }
+-keep class * implements com.velvet.imagegen.StepCallback { *; }

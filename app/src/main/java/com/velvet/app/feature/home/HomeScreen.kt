@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.People
@@ -36,6 +37,12 @@ import com.velvet.app.core.relationship.Availability
 import com.velvet.app.core.relationship.RelationshipEngine
 import com.velvet.app.feature.settings.SettingsScreen
 import com.velvet.app.ui.Avatar
+import com.velvet.app.ui.rememberPortrait
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -80,11 +87,15 @@ fun HomeScreen(
     onOpenModels: () -> Unit,
     onOpenUserProfile: () -> Unit,
     onDataWiped: () -> Unit,
+    onCreateCharacter: () -> Unit,
     vm: HomeViewModel = hiltViewModel(),
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(tab) { vm.refreshModel() }
     Scaffold(
+        floatingActionButton = {
+            if (tab == 0) ExtendedFloatingActionButton(onClick = onCreateCharacter, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Create") })
+        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.People, null) }, label = { Text("Characters") })
@@ -172,8 +183,25 @@ private fun CharactersTab(vm: HomeViewModel, onOpen: (String) -> Unit, onOpenMod
 private fun CharacterCard(item: HomeItem, onClick: () -> Unit, onFav: () -> Unit) {
     val p = item.persona
     val accent = Color(p.accent)
+    val portrait = rememberPortrait(p.id)
     Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        if (portrait != null) {
+            Box {
+                Image(portrait, p.name, Modifier.fillMaxWidth().aspectRatio(0.8f), contentScale = ContentScale.Crop)
+                if (item.availability == Availability.ONLINE) {
+                    Box(Modifier.padding(8.dp).size(12.dp).clip(CircleShape).background(Color(0xFF3DDC84)).align(Alignment.TopStart))
+                }
+                Row(Modifier.align(Alignment.TopEnd)) {
+                    val unread = item.state?.unread ?: 0
+                    if (unread > 0) Badge(containerColor = accent, modifier = Modifier.padding(top = 10.dp)) { Text("$unread") }
+                    IconButton(onClick = onFav) {
+                        Icon(Icons.Default.Favorite, "Favourite", tint = if (item.state?.favourite == true) accent else Color.White.copy(alpha = 0.8f))
+                    }
+                }
+            }
+        }
         Column(Modifier.padding(12.dp)) {
+            if (portrait == null) {
             Row(verticalAlignment = Alignment.Top) {
                 Avatar(p, 56.dp, online = item.availability == Availability.ONLINE)
                 Spacer(Modifier.weight(1f))
@@ -185,6 +213,7 @@ private fun CharacterCard(item: HomeItem, onClick: () -> Unit, onFav: () -> Unit
                 }
             }
             Spacer(Modifier.height(8.dp))
+            }
             Text("${p.name}, ${p.age}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p.categoryEnum.label, color = accent, style = MaterialTheme.typography.labelMedium)
             Text(p.tagline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

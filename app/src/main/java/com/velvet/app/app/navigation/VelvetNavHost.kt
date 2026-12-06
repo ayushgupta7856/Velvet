@@ -8,6 +8,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.velvet.app.feature.chat.ChatScreen
+import com.velvet.app.feature.create.CreateCharacterScreen
 import com.velvet.app.feature.home.HomeScreen
 import com.velvet.app.feature.memories.MemoriesScreen
 import com.velvet.app.feature.modelmanager.ModelManagerScreen
@@ -25,6 +26,7 @@ object Routes {
     fun profile(id: String) = "profile/$id"
     fun chat(id: String, scenario: Int = -1) = "chat/$id?scenario=$scenario"
     fun memories(id: String) = "memories/$id"
+    fun create(id: String = "new") = "create/$id"
 }
 
 @Composable
@@ -58,6 +60,7 @@ fun VelvetNavHost(openCharacter: String?, onCharacterOpened: () -> Unit) {
                 onOpenChat = { nav.navigate(Routes.chat(it)) },
                 onOpenModels = { nav.navigate(Routes.MODELS) },
                 onOpenUserProfile = { nav.navigate(Routes.USER_PROFILE) },
+                onCreateCharacter = { nav.navigate(Routes.create()) },
                 onDataWiped = {
                     nav.navigate(Routes.ONBOARDING) { popUpTo(0) { inclusive = true } }
                 },
@@ -71,6 +74,7 @@ fun VelvetNavHost(openCharacter: String?, onCharacterOpened: () -> Unit) {
                 onBack = { nav.popBackStack() },
                 onChat = { id, scenario -> nav.navigate(Routes.chat(id, scenario)) },
                 onMemories = { nav.navigate(Routes.memories(it)) },
+                onEdit = { nav.navigate(Routes.create(it)) },
             )
         }
         composable(
@@ -89,6 +93,12 @@ fun VelvetNavHost(openCharacter: String?, onCharacterOpened: () -> Unit) {
         }
         composable("memories/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
             MemoriesScreen(onBack = { nav.popBackStack() })
+        }
+        composable("create/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+            CreateCharacterScreen(
+                onBack = { nav.popBackStack(Routes.HOME, false) },
+                onSaved = { id -> nav.navigate(Routes.profile(id)) { popUpTo(Routes.HOME) } },
+            )
         }
         composable(Routes.MODELS) { ModelManagerScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.USER_PROFILE) { UserProfileScreen(onBack = { nav.popBackStack() }) }

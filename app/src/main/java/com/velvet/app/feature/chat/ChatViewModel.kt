@@ -38,6 +38,9 @@ import com.velvet.app.core.voice.VoicePlayer
 import com.velvet.app.core.voice.VoiceRequest
 import com.velvet.app.core.voice.VoiceStyle
 import kotlin.random.Random
+import com.velvet.app.core.image.ImageEngine
+import com.velvet.app.core.image.PhotoRequest
+import com.velvet.app.core.image.PhotoService
 import javax.inject.Inject
 
 @HiltViewModel
@@ -55,6 +58,8 @@ class ChatViewModel @Inject constructor(
     val relationship: RelationshipEngine,
     private val voice: VoiceEngine,
     val player: VoicePlayer,
+    private val images: ImageEngine,
+    private val photos: PhotoService,
 ) : ViewModel() {
 
     val id: String = checkNotNull(handle["id"])
@@ -84,6 +89,8 @@ class ChatViewModel @Inject constructor(
     var activity by mutableStateOf<String?>(null)
         private set
     var notice by mutableStateOf<String?>(null)
+    val photoProgress = images.progress
+    val photoErrors = photos.errors
 
     private var job: Job? = null
     val busy: Boolean get() = job?.isActive == true
@@ -129,6 +136,13 @@ class ChatViewModel @Inject constructor(
                     return@launch
                 }
                 InputVerdict.Allow -> Unit
+            }
+            if (PhotoRequest.isRequest(msg)) {
+                when {
+                    !images.isSupported() -> notice = "Photos need a phone with 6 GB+ RAM and a newer processor."
+                    !images.isInstalled() -> notice = "To get photos, download the photo model in Settings → AI model."
+                    else -> { sendPhoto(p, s); return@launch }
+                }
             }
             val voiceStyle = when {
                 VoiceRequest.isRequest(msg) -> {
@@ -203,6 +217,34 @@ class ChatViewModel @Inject constructor(
             activity = null
         }
     }
+
+    /** Asks the model what photo she sends (caption + scene), then renders it on-device. */
+    private suspend fun sendPhoto(p: Persona, s: AppSettings) {
+        error = null
+        activity = "choosing a photo…"
+        try {
+            val history = chats.recent(id, 40)
+            val instruction = "He asked for a photo of you and you are sending one right now. Answer with EXACTLY two lines and nothing else:\n" +
+                "CAPTION: the short message you send with the photo, in character, flirty if it fits\n" +
+                "PHOTO: comma-separated keywords describing the photo for the camera: what you are wearing (or not wearing, if he asked and you're okay with it), " +
+                "pose, facial expression, where you are, lighting, camera angle (selfie / mirror selfie / taken by a friend). " +
+                "Describe only yourself, an adult woman. Do not describe your face or hair colour."
+            val res = generator.generate(p, history, instruction) { }
+            val (caption, scene) = photos.parse(res.text, p)
+            if (safety.checkInput(scene, p, null) is InputVerdict.Deflect) {
+                chats.addReply(id, safety.deflect(com.velvet.app.core.safety.HardRule.MINORS, p.petNames.firstOrNull()))
+                return
+            }
+            chats.addReply(id, caption)
+            photos.send(p, caption = "", scene = scene)
+        } catch (e: LlmException) {
+            error = e.message
+        } finally {
+            activity = null
+        }
+    }
+
+    fun dismissPhotoError() = photos.clearError()
 
     /** Long-press → "Hear her say it": speaks an existing text message in her voice. */
     fun playAsVoice(m: MessageEntity) {

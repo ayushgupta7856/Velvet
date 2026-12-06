@@ -84,6 +84,11 @@ fun ChatScreen(
     var editing by remember { mutableStateOf<MessageEntity?>(null) }
     val listState = rememberLazyListState()
     val playback by vm.player.state.collectAsState()
+    val photoProgress by vm.photoProgress.collectAsState()
+    val photoError by vm.photoErrors.collectAsState()
+    val photoLabel = photoProgress?.takeIf { it.characterId == vm.id }?.let {
+        if (it.total > 0) "${it.stage} ${it.step}/${it.total}" else it.stage
+    }
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { said ->
             input = if (input.isBlank()) said else "$input $said"
@@ -116,6 +121,7 @@ fun ChatScreen(
                                 Text(p.name, style = MaterialTheme.typography.titleMedium)
                                 val status = when {
                                     vm.activity != null -> vm.activity!!
+                                    photoLabel != null -> photoLabel
                                     vm.typing || vm.streaming != null -> "typing…"
                                     engineState is EngineState.Loading -> "waking up…"
                                     else -> vm.availability()?.label ?: ""
@@ -183,6 +189,7 @@ fun ChatScreen(
             if (thermal) Banner("Your phone is hot, so replies use a shorter memory for now.", "OK", { vm.dismissThermal() })
             vm.error?.let { Banner(it, "Dismiss", vm::dismissError) }
             vm.notice?.let { Banner(it, "OK", { vm.dismissNotice() }) }
+            photoError?.takeIf { it.first == vm.id }?.let { Banner(it.second, "OK", { vm.dismissPhotoError() }) }
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
                 items(shown, key = { it.id }) { m ->
                     MessageBubble(
@@ -191,7 +198,9 @@ fun ChatScreen(
                         onCopy = {}, vm = vm, onEdit = { editing = m }, playback = playback,
                     )
                 }
-                if ((vm.typing || vm.activity != null) && vm.streaming.isNullOrEmpty()) item { TypingIndicator(accent, vm.activity) }
+                if ((vm.typing || vm.activity != null || photoLabel != null) && vm.streaming.isNullOrEmpty()) {
+                    item { TypingIndicator(accent, vm.activity ?: photoLabel) }
+                }
                 vm.streaming?.takeIf { it.isNotEmpty() }?.let { text ->
                     item { Bubble(text, false, accent, italics, null) }
                 }

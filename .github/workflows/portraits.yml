@@ -1,0 +1,100 @@
+name: Generate character portraits
+
+# Renders one portrait per character with the same on-device engine (stable-diffusion.cpp),
+# model, sampler and seed the app uses, then commits them to app/src/main/assets/portraits/.
+# Run it again after adding characters or changing their "appearance".
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Only these character ids (comma separated, empty = all missing)"
+        required: false
+        default: ""
+      redo_all:
+        description: "Re-render every portrait, even existing ones"
+        type: boolean
+        default: false
+  push:
+    branches: [ccr-dcd7de18-on8bv7]
+    paths: [".github/workflows/portraits.yml", "tools/portraits/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  portraits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build stable-diffusion.cpp portrait tool
+        run: |
+          sudo apt-get install -y ninja-build > /dev/null
+          SD=$RUNNER_TEMP/sd
+          git init -q $SD && cd $SD
+          git remote add origin https://github.com/leejet/stable-diffusion.cpp
+          COMMIT=$(grep -oE 'sdCommit = "[0-9a-f]+"' $GITHUB_WORKSPACE/imagegen/build.gradle.kts | cut -d'"' -f2)
+          git fetch -q --depth 1 origin $COMMIT && git checkout -q FETCH_HEAD
+          git submodule update --init --depth 1 ggml
+          cmake -S $GITHUB_WORKSPACE/tools/portraits -B $RUNNER_TEMP/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_SRC_DIR=$SD -DGGML_NATIVE=ON
+          cmake --build $RUNNER_TEMP/build -j4 --target sdgen
+
+      - name: Download models (same files as the app)
+        run: |
+          python3 - <<'PY'
+          import json, hashlib, urllib.request, os
+          d = json.load(open("app/src/main/assets/models.json"))
+          for key in ("image", "image_lora"):
+              s = d[key]; out = os.path.join(os.environ["RUNNER_TEMP"], s["file_name"])
+              print("downloading", s["url"]); urllib.request.urlretrieve(s["url"], out)
+              h = hashlib.sha256(open(out, "rb").read()).hexdigest()
+              assert not s["sha256"] or h == s["sha256"], f"checksum mismatch {key}"
+              print(key, "ok", os.path.getsize(out))
+          PY
+
+      - name: Render portraits
+        run: |
+          mkdir -p $RUNNER_TEMP/out app/src/main/assets/portraits
+          python3 tools/portraits/make_jobs.py $RUNNER_TEMP/out > $RUNNER_TEMP/all.tsv
+          ONLY="${{ inputs.only }}"
+          REDO="${{ inputs.redo_all }}"
+          python3 - "$ONLY" "$REDO" <<'PY' > $RUNNER_TEMP/jobs.tsv
+          import os, sys
+          only = {x.strip() for x in sys.argv[1].split(",") if x.strip()}
+          redo = sys.argv[2] == "true"
+          for line in open(os.environ["RUNNER_TEMP"] + "/all.tsv"):
+              cid = os.path.basename(line.split("\t")[0])[:-4]
+              if only and cid not in only: continue
+              if not only and not redo and os.path.exists(f"app/src/main/assets/portraits/{cid}.webp"): continue
+              sys.stdout.write(line)
+          PY
+          wc -l < $RUNNER_TEMP/jobs.tsv
+          M=$(python3 -c "import json;print(json.load(open('app/src/main/assets/models.json'))['image']['file_name'])")
+          L=$(python3 -c "import json;print(json.load(open('app/src/main/assets/models.json'))['image_lora']['file_name'])")
+          # Same settings as the app's fast path: LCM-LoRA, 7 steps, cfg 1.6, 512x640
+          $RUNNER_TEMP/build/sdgen $RUNNER_TEMP/$M $RUNNER_TEMP/$L 512 640 7 1.6 lcm $(nproc) < $RUNNER_TEMP/jobs.tsv
+
+      - name: Convert to WebP and commit
+        run: |
+          pip install -q pillow
+          python3 - <<'PY'
+          import glob, os
+          from PIL import Image
+          for p in glob.glob(os.environ["RUNNER_TEMP"] + "/out/*.ppm"):
+              cid = os.path.basename(p)[:-4]
+              Image.open(p).save(f"app/src/main/assets/portraits/{cid}.webp", "WEBP", quality=86, method=6)
+              print("saved", cid)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/assets/portraits
+          git diff --cached --quiet && { echo "No new portraits"; exit 0; }
+          git commit -m "Add generated character portraits"
+          for i in 1 2 3; do git pull --rebase -q origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && break; sleep 5; done
+
+      - name: Upload portraits
+        uses: actions/upload-artifact@v4
+        with:
+          name: portraits
+          path: app/src/main/assets/portraits

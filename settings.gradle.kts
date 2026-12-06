@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Velvet"
 include(":app")
+include(":imagegen")

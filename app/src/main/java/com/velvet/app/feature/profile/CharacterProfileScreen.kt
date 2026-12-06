@@ -23,6 +23,11 @@ import com.velvet.app.core.data.repo.CharacterRepository
 import com.velvet.app.core.data.repo.ChatRepository
 import com.velvet.app.core.relationship.RelationshipEngine
 import com.velvet.app.ui.Avatar
+import com.velvet.app.ui.rememberPortrait
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -50,6 +55,7 @@ fun CharacterProfileScreen(
     onBack: () -> Unit,
     onChat: (String, Int) -> Unit,
     onMemories: (String) -> Unit,
+    onEdit: (String) -> Unit = {},
     vm: ProfileViewModel = hiltViewModel(),
 ) {
     val p = vm.persona
@@ -59,6 +65,7 @@ fun CharacterProfileScreen(
             title = {},
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") } },
             actions = {
+                if (p?.custom == true) TextButton(onClick = { onEdit(p.id) }) { Text("Edit") }
                 IconButton(onClick = { vm.toggleFavourite() }) {
                     Icon(if (st?.favourite == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favourite")
                 }
@@ -69,7 +76,13 @@ fun CharacterProfileScreen(
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
             val accent = Color(p.accent)
+            val portrait = rememberPortrait(p.id)
             Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                if (portrait != null) {
+                    Image(portrait, p.name, Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(20.dp)),
+                        contentScale = ContentScale.Crop)
+                    Spacer(Modifier.height(16.dp))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(p, 88.dp)
                     Spacer(Modifier.width(16.dp))

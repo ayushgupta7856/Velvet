@@ -29,6 +29,7 @@ data class ModelCatalogFile(
     val embedding: ModelSpec? = null,
     val voice: ModelSpec? = null,
     val image: ModelSpec? = null,
+    @SerialName("image_lora") val imageLora: ModelSpec? = null,
 )
 
 /** Model list lives in assets/models.json so URLs and hashes can change without code changes. */
