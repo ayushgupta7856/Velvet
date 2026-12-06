@@ -97,7 +97,7 @@ class ImageEngine @Inject constructor(
             val rgb = StableDiffusion.nativeGenerate(
                 handle, prompt, negative, WIDTH, HEIGHT,
                 steps = if (fast) 7 else 22,
-                cfg = if (fast) 1.6f else 5.5f,
+                cfg = if (fast) 1.0f else 5.5f,
                 seed = seed,
                 sampler = if (fast) "lcm" else "dpm++2m",
                 scheduler = if (fast) "" else "karras",
