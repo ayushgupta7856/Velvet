@@ -1,0 +1,59 @@
+name: SDXL probe (temporary)
+on:
+  workflow_dispatch:
+    inputs:
+      model_url:
+        description: "Checkpoint URL to time (empty = only list candidates)"
+        default: ""
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - name: List candidate models on Hugging Face
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse
+          def get(u):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "probe"}), timeout=30) as r: return json.load(r)
+              except Exception as e: return {"error": str(e)}
+          def tree(repo):
+              d = get(f"https://huggingface.co/api/models/{repo}/tree/main?recursive=1")
+              if isinstance(d, dict): print("TREE", repo, d); return
+              for f in d:
+                  if f.get("type") == "file" and f["path"].endswith((".gguf", ".safetensors", ".pth")) and f.get("size", 0) > 50_000_000:
+                      print("FILE", repo, f["path"], f.get("size"), (f.get("lfs") or {}).get("oid", ""))
+          for q in ["RealVisXL_V5.0", "RealVisXL gguf", "Juggernaut-XL", "juggernaut xl gguf", "epicrealism xl", "sdxl realistic gguf", "4x-UltraSharp"]:
+              d = get("https://huggingface.co/api/models?" + urllib.parse.urlencode({"search": q, "sort": "downloads", "limit": 6}))
+              ids = [m["id"] for m in d] if isinstance(d, list) else []
+              print("SEARCH", q, "->", ids)
+              for rid in ids[:3]: tree(rid)
+          PY
+      - name: Reuse a previously built tool
+        if: inputs.model_url != ''
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: bin
+          key: sdpro-${{ hashFiles('imagegen/build.gradle.kts', 'tools/portraits/*.cpp', 'tools/portraits/CMakeLists.txt') }}
+      - name: Build tool
+        if: inputs.model_url != '' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y ninja-build > /dev/null
+          SD=$RUNNER_TEMP/sd; git init -q $SD && cd $SD
+          git remote add origin https://github.com/leejet/stable-diffusion.cpp
+          COMMIT=$(grep -oE 'sdCommit = "[0-9a-f]+"' $GITHUB_WORKSPACE/imagegen/build.gradle.kts | cut -d'"' -f2)
+          git fetch -q --depth 1 origin $COMMIT && git checkout -q FETCH_HEAD && git submodule update --init --depth 1 ggml
+          cmake -S $GITHUB_WORKSPACE/tools/portraits -B $RUNNER_TEMP/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_SRC_DIR=$SD \
+            -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
+          cmake --build $RUNNER_TEMP/build -j4 --target sdgen sdpro
+          mkdir -p $GITHUB_WORKSPACE/bin && cp $RUNNER_TEMP/build/sdgen $RUNNER_TEMP/build/sdpro $GITHUB_WORKSPACE/bin/
+      - name: Time 2 SDXL steps at 832x1216
+        if: inputs.model_url != ''
+        run: |
+          nproc; free -g
+          curl -sL -o $RUNNER_TEMP/model.safetensors "${{ inputs.model_url }}"; ls -la $RUNNER_TEMP/model.safetensors
+          chmod +x bin/sdpro
+          bin/sdpro gen $RUNNER_TEMP/model.safetensors out.ppm 42 832 1216 2 4.5 dpm++2m karras $(nproc) "photo of a woman" "blurry"

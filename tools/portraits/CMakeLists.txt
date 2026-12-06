@@ -11,3 +11,7 @@ add_subdirectory(${SD_SRC_DIR} build-sd)
 add_executable(sdgen main.cpp)
 target_include_directories(sdgen PRIVATE ${SD_SRC_DIR}/include)
 target_link_libraries(sdgen PRIVATE stable-diffusion)
+
+add_executable(sdpro sdpro.cpp)
+target_include_directories(sdpro PRIVATE ${SD_SRC_DIR}/include)
+target_link_libraries(sdpro PRIVATE stable-diffusion)
