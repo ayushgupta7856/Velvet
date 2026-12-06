@@ -100,6 +100,20 @@ class ReplyGenerator @Inject constructor(
         return (listOf(ChatTurn(Role.SYSTEM, system)) + kept) to followIds
     }
 
+    /**
+     * Pre-reads the chat (system prompt + history) into the model's cache without writing a
+     * reply, so that when he sends his next message only that message has to be processed.
+     */
+    suspend fun prefill(p: Persona) {
+        if (!modelManager.ensureLoaded()) return
+        val history = chats.recent(p.id, 60)
+        if (history.isEmpty() || history.last().fromUser) return
+        val s = settingsRepo.current()
+        val (turns, _) = buildTurns(p, history, null, s.maxReplyTokens, persistNotes = false)
+        val prompt = engine.formatPrompt(turns, addAssistantPrefix = false)
+        engine.generate(prompt, SamplingSettings(maxTokens = 0)).collect { }
+    }
+
     fun sampling(p: Persona, maxTokens: Int, tempOffset: Float) = SamplingSettings(
         temperature = (p.temperature + tempOffset).coerceIn(0.1f, 1.6f),
         maxTokens = maxTokens,

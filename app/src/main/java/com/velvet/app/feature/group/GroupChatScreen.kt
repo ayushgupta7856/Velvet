@@ -52,6 +52,7 @@ class GroupChatViewModel @Inject constructor(
     private val generator: ReplyGenerator,
     private val engine: LlmEngine,
     private val safety: SafetyGate,
+    private val controller: com.velvet.app.core.chat.ChatController,
 ) : ViewModel() {
     val id: String = checkNotNull(handle["id"])
     var group by mutableStateOf<GroupEntity?>(null)
@@ -91,7 +92,8 @@ class GroupChatViewModel @Inject constructor(
     fun send(text: String) {
         val msg = text.trim()
         if (msg.isEmpty() || busy || members.isEmpty()) return
-        job = viewModelScope.launch {
+        // Runs in the app-wide scope: replies finish even if he leaves the group.
+        job = controller.scope.launch {
             chats.addUser(id, msg)
             val v = safety.checkInput(msg, members.first(), null)
             if (v !is InputVerdict.Allow) {
@@ -104,7 +106,6 @@ class GroupChatViewModel @Inject constructor(
                     typingId = p.id
                     val history = chats.recent(id, 40)
                     val reply = generator.generateGroup(p, members, history)
-                    streaming = null
                     if (reply.isNotBlank()) chats.addGroupReply(id, p.id, reply)
                     delay(400)
                 }
@@ -159,8 +160,7 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupChatViewModel = hiltViewModel()
                 OutlinedTextField(input, { input = it }, Modifier.weight(1f), maxLines = 5, shape = RoundedCornerShape(24.dp),
                     placeholder = { Text("Message the group") })
                 Spacer(Modifier.width(8.dp))
-                if (vm.busy) FilledIconButton(onClick = { vm.stop() }, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.Stop, "Stop") }
-                else FilledIconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank(), modifier = Modifier.size(52.dp)) {
+                FilledIconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank() && !vm.busy, modifier = Modifier.size(52.dp)) {
                     Icon(Icons.Default.Send, "Send")
                 }
             }

@@ -31,7 +31,13 @@ import com.velvet.app.core.data.model.Persona
 object Portraits {
     private val cache = HashMap<String, ImageBitmap?>()
 
-    fun load(context: Context, id: String): ImageBitmap? = synchronized(cache) {
+    fun load(context: Context, id: String, avatarPath: String = ""): ImageBitmap? = synchronized(cache) {
+        if (avatarPath.isNotBlank()) {
+            val f = java.io.File(avatarPath)
+            if (f.exists()) return@synchronized cache.getOrPut("$id@${f.lastModified()}") {
+                runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull()
+            }
+        }
         cache.getOrPut(id) {
             listOf("webp", "jpg", "png").firstNotNullOfOrNull { ext ->
                 runCatching {
@@ -43,16 +49,16 @@ object Portraits {
 }
 
 @Composable
-fun rememberPortrait(id: String): ImageBitmap? {
+fun rememberPortrait(p: Persona): ImageBitmap? {
     val ctx = LocalContext.current
-    return remember(id) { Portraits.load(ctx, id) }
+    return remember(p.id, p.avatarPath) { Portraits.load(ctx, p.id, p.avatarPath) }
 }
 
 /** Character avatar: her portrait when bundled, otherwise a gradient with initials. */
 @Composable
 fun Avatar(p: Persona, size: Dp = 48.dp, online: Boolean = false, modifier: Modifier = Modifier) {
     val accent = Color(p.accent)
-    val portrait = rememberPortrait(p.id)
+    val portrait = rememberPortrait(p)
     Box(modifier.size(size)) {
         if (portrait != null) {
             Image(portrait, p.name, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)

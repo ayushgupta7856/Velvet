@@ -211,7 +211,7 @@ private fun CharactersTab(vm: HomeViewModel, onOpen: (String) -> Unit, onOpenMod
 private fun CharacterCard(item: HomeItem, onClick: () -> Unit, onFav: () -> Unit) {
     val p = item.persona
     val accent = Color(p.accent)
-    val portrait = rememberPortrait(p.id)
+    val portrait = rememberPortrait(p)
     Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         if (portrait != null) {
             Box {

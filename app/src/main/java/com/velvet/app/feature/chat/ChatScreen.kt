@@ -37,6 +37,9 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.velvet.app.core.voice.PlaybackState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,8 +103,19 @@ fun ChatScreen(
     val shown = if (searching && search.isNotBlank()) messages.filter { it.text.contains(search, true) } else messages
     val lastReplyId = messages.lastOrNull { !it.fromUser }?.id
 
-    LaunchedEffect(messages.size, vm.streaming?.length, vm.typing) {
-        val count = shown.size + (if (vm.streaming != null || vm.typing) 1 else 0)
+    val st by vm.status.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) vm.onVisible(true)
+            if (e == Lifecycle.Event.ON_PAUSE) vm.onVisible(false)
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs); vm.onVisible(false) }
+    }
+    val busy = st.typing || st.activity != null
+    LaunchedEffect(messages.size, busy) {
+        val count = shown.size + (if (busy) 1 else 0)
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
 
@@ -120,9 +134,9 @@ fun ChatScreen(
                             Column {
                                 Text(p.name, style = MaterialTheme.typography.titleMedium)
                                 val status = when {
-                                    vm.activity != null -> vm.activity!!
+                                    st.activity != null -> st.activity!!
                                     photoLabel != null -> photoLabel
-                                    vm.typing || vm.streaming != null -> "typing…"
+                                    st.typing -> "typing…"
                                     engineState is EngineState.Loading -> "waking up…"
                                     else -> vm.availability()?.label ?: ""
                                 }
@@ -145,9 +159,9 @@ fun ChatScreen(
         },
         bottomBar = {
             Column(Modifier.navigationBarsPadding().imePadding()) {
-                if (vm.quickReplies.isNotEmpty() && !vm.busy) {
+                if (st.quickReplies.isNotEmpty() && !busy) {
                     FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        vm.quickReplies.forEach { q -> SuggestionChip(onClick = { vm.send(q) }, label = { Text(q) }) }
+                        st.quickReplies.forEach { q -> SuggestionChip(onClick = { vm.send(q) }, label = { Text(q) }) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
@@ -168,16 +182,13 @@ fun ChatScreen(
                         },
                     )
                     Spacer(Modifier.width(8.dp))
-                    if (vm.busy) {
-                        FilledIconButton(onClick = vm::stop, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.Stop, "Stop") }
-                    } else {
-                        FilledIconButton(
-                            onClick = { vm.send(input); input = "" },
-                            enabled = input.isNotBlank() && !vm.noModel,
-                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent),
-                            modifier = Modifier.size(52.dp),
-                        ) { Icon(Icons.Default.Send, "Send") }
-                    }
+                    // No stop button: like a real chat, you can keep sending and she answers in order.
+                    FilledIconButton(
+                        onClick = { vm.send(input); input = "" },
+                        enabled = input.isNotBlank() && !vm.noModel,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent),
+                        modifier = Modifier.size(52.dp),
+                    ) { Icon(Icons.Default.Send, "Send") }
                 }
             }
         },
@@ -187,8 +198,8 @@ fun ChatScreen(
                 Banner("No AI model installed yet. Download one to chat.", "Download", onModels)
             }
             if (thermal) Banner("Your phone is hot, so replies use a shorter memory for now.", "OK", { vm.dismissThermal() })
-            vm.error?.let { Banner(it, "Dismiss", vm::dismissError) }
-            vm.notice?.let { Banner(it, "OK", { vm.dismissNotice() }) }
+            (vm.localError ?: st.error)?.let { Banner(it, "Dismiss", { vm.dismissError() }) }
+            (vm.localNotice ?: st.notice)?.let { Banner(it, "OK", { vm.dismissNotice() }) }
             photoError?.takeIf { it.first == vm.id }?.let { Banner(it.second, "OK", { vm.dismissPhotoError() }) }
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
                 items(shown, key = { it.id }) { m ->
@@ -198,11 +209,8 @@ fun ChatScreen(
                         onCopy = {}, vm = vm, onEdit = { editing = m }, playback = playback,
                     )
                 }
-                if ((vm.typing || vm.activity != null || photoLabel != null) && vm.streaming.isNullOrEmpty()) {
-                    item { TypingIndicator(accent, vm.activity ?: photoLabel) }
-                }
-                vm.streaming?.takeIf { it.isNotEmpty() }?.let { text ->
-                    item { Bubble(text, false, accent, italics, null) }
+                if (busy || photoLabel != null) {
+                    item { TypingIndicator(accent, st.activity ?: photoLabel) }
                 }
             }
         }
@@ -262,6 +270,7 @@ private fun MessageBubble(
 ) {
     var menu by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     var dragTotal by remember { mutableFloatStateOf(0f) }
     Column(
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
@@ -295,6 +304,19 @@ private fun MessageBubble(
                 if (!m.fromUser && !m.isVoice && !m.isImage) {
                     DropdownMenuItem(text = { Text("Hear her say it") }, onClick = { menu = false; vm.playAsVoice(m) })
                 }
+                if (m.mediaPath != null) DropdownMenuItem(text = { Text("Share") }, onClick = {
+                    menu = false
+                    runCatching {
+                        val f = java.io.File(m.mediaPath)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", f)
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = if (m.isVoice) "audio/*" else "image/*"
+                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(android.content.Intent.createChooser(send, "Share"))
+                    }
+                })
                 DropdownMenuItem(text = { Text("Remember this") }, onClick = { menu = false; vm.remember(m) })
                 DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; vm.delete(m) })
             }

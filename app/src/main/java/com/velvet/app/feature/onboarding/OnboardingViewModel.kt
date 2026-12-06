@@ -18,6 +18,22 @@ class OnboardingViewModel @Inject constructor(private val settings: SettingsRepo
 
     suspend fun onboarded(): Boolean = settings.settings.first().let { it.onboardingDone && it.ageVerified }
 
+    /** Step to resume at, so leaving setup half-way never starts it over. */
+    suspend fun resumeStep(): Int = settings.settings.first().let { s ->
+        var step = s.onboardingStep
+        if (step >= 2 && !s.ageVerified) step = 1
+        if (step == 4 && s.appLockEnabled && s.pinHash.isNotBlank()) step = 5
+        step
+    }
+
+    fun saveStep(step: Int) = viewModelScope.launch {
+        settings.setOnboardingStep(step)
+        // Reaching the model step means setup is complete; the download can finish later.
+        if (step >= 5) settings.setOnboardingDone()
+    }
+
+    suspend fun hasPin(): Boolean = settings.settings.first().let { it.appLockEnabled && it.pinHash.isNotBlank() }
+
     /** Returns null if OK, or an error. Only "verified" + date are stored, never the birth date. */
     fun verifyAge(day: Int?, month: Int?, year: Int?, confirmed: Boolean): String? {
         if (day == null || month == null || year == null) return "Enter your full date of birth"

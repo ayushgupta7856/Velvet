@@ -66,6 +66,8 @@ data class Persona(
     /** Fixed seed so her face stays the same across pictures. */
     @SerialName("image_seed") val imageSeed: Long = 0,
     val custom: Boolean = false,
+    /** Photo chosen or generated for a custom character (app-private file path). */
+    @SerialName("avatar_path") val avatarPath: String = "",
 ) {
     val categoryEnum: Category get() = Category.from(category)
     val level: ContentLevel get() = ContentLevel.from(contentLevel)

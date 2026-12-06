@@ -25,6 +25,7 @@ enum class Intensity { ROMANTIC, SPICY, EXPLICIT }
 
 data class AppSettings(
     val onboardingDone: Boolean = false,
+    val onboardingStep: Int = 0,
     val ageVerified: Boolean = false,
     val ageVerifiedAt: Long = 0,
     val termsAccepted: Boolean = false,
@@ -77,6 +78,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     private object K {
         val onboardingDone = booleanPreferencesKey("onboarding_done")
+        val onboardingStep = intPreferencesKey("onboarding_step")
         val ageVerified = booleanPreferencesKey("age_verified")
         val ageVerifiedAt = longPreferencesKey("age_verified_at")
         val terms = booleanPreferencesKey("terms")
@@ -118,6 +120,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
         AppSettings(
             onboardingDone = p[K.onboardingDone] ?: false,
+            onboardingStep = p[K.onboardingStep] ?: 0,
             ageVerified = p[K.ageVerified] ?: false,
             ageVerifiedAt = p[K.ageVerifiedAt] ?: 0,
             termsAccepted = p[K.terms] ?: false,
@@ -171,6 +174,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[K.terms] = true
     }
     suspend fun setOnboardingDone() = context.dataStore.edit { it[K.onboardingDone] = true }
+    suspend fun setOnboardingStep(step: Int) = context.dataStore.edit { it[K.onboardingStep] = step }
     suspend fun setAdult(on: Boolean) = context.dataStore.edit { it[K.adult] = on }
     suspend fun setIntensity(v: Intensity) = context.dataStore.edit { it[K.intensity] = v.name }
     suspend fun setHideAdult(v: Boolean) = context.dataStore.edit { it[K.hideAdult] = v }

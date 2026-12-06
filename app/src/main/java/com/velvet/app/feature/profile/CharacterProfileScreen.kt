@@ -76,7 +76,7 @@ fun CharacterProfileScreen(
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
             val accent = Color(p.accent)
-            val portrait = rememberPortrait(p.id)
+            val portrait = rememberPortrait(p)
             Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
                 if (portrait != null) {
                     Image(portrait, p.name, Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(20.dp)),

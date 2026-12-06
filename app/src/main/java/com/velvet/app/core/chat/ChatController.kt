@@ -1,0 +1,289 @@
+package com.velvet.app.core.chat
+
+import android.content.Context
+import com.velvet.app.core.data.db.MessageEntity
+import com.velvet.app.core.data.model.Persona
+import com.velvet.app.core.data.repo.AppSettings
+import com.velvet.app.core.data.repo.CharacterRepository
+import com.velvet.app.core.data.repo.ChatRepository
+import com.velvet.app.core.data.repo.SettingsRepository
+import com.velvet.app.core.image.ImageEngine
+import com.velvet.app.core.image.PhotoRequest
+import com.velvet.app.core.image.PhotoService
+import com.velvet.app.core.llm.LlmEngine
+import com.velvet.app.core.llm.LlmException
+import com.velvet.app.core.llm.ModelManager
+import com.velvet.app.core.llm.PromptBuilder
+import com.velvet.app.core.llm.ReplyGenerator
+import com.velvet.app.core.memory.MemoryRepository
+import com.velvet.app.core.memory.MemoryWorker
+import com.velvet.app.core.relationship.Notifications
+import com.velvet.app.core.relationship.RelationshipEngine
+import com.velvet.app.core.safety.HardRule
+import com.velvet.app.core.safety.InputVerdict
+import com.velvet.app.core.safety.SafetyGate
+import com.velvet.app.core.voice.VoiceEngine
+import com.velvet.app.core.voice.VoiceRequest
+import com.velvet.app.core.voice.VoiceStyle
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.random.Random
+
+/** What a character is doing right now (shown in the chat header and list). */
+data class ChatStatus(
+    val typing: Boolean = false,
+    val activity: String? = null,
+    val error: String? = null,
+    val notice: String? = null,
+    val quickReplies: List<String> = emptyList(),
+)
+
+/**
+ * Produces character replies independently of any screen: a reply that has started always
+ * finishes, even if the user leaves the chat. Each character has her own queue, so messages
+ * sent in a row are answered in order (several unanswered messages get one combined reply).
+ */
+@Singleton
+class ChatController @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val characters: CharacterRepository,
+    private val chats: ChatRepository,
+    private val memories: MemoryRepository,
+    private val generator: ReplyGenerator,
+    private val engine: LlmEngine,
+    private val modelManager: ModelManager,
+    private val settingsRepo: SettingsRepository,
+    private val safety: SafetyGate,
+    private val relationship: RelationshipEngine,
+    private val voice: VoiceEngine,
+    private val images: ImageEngine,
+    private val photos: PhotoService,
+) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private sealed interface Request {
+        data class Reply(val text: String) : Request
+        data class Regenerate(val messageId: Long) : Request
+        data class Scenario(val index: Int) : Request
+        data object Prefill : Request
+    }
+
+    private val queues = HashMap<String, Channel<Request>>()
+    private val _status = MutableStateFlow<Map<String, ChatStatus>>(emptyMap())
+    val status: StateFlow<Map<String, ChatStatus>> = _status.asStateFlow()
+
+    /** Character whose chat is on screen (no notification / unread for her replies). */
+    @Volatile var visibleChat: String? = null
+
+    private fun set(cid: String, block: (ChatStatus) -> ChatStatus) =
+        _status.update { it + (cid to block(it[cid] ?: ChatStatus())) }
+
+    fun clearError(cid: String) = set(cid) { it.copy(error = null) }
+    fun clearNotice(cid: String) = set(cid) { it.copy(notice = null) }
+
+    @Synchronized
+    private fun queue(cid: String): Channel<Request> = queues.getOrPut(cid) {
+        Channel<Request>(Channel.UNLIMITED).also { ch -> scope.launch { worker(cid, ch) } }
+    }
+
+    // ------------------------------------------------------------------ public API
+
+    /** Saves his message immediately and queues her reply. */
+    fun send(cid: String, text: String) {
+        val msg = text.trim()
+        if (msg.isEmpty()) return
+        scope.launch {
+            chats.addUser(cid, msg)
+            chats.saveState(relationship.onUserMessage(chats.state(cid), msg))
+            set(cid) { it.copy(quickReplies = emptyList()) }
+            queue(cid).send(Request.Reply(msg))
+        }
+    }
+
+    fun regenerate(cid: String, messageId: Long) { scope.launch { queue(cid).send(Request.Regenerate(messageId)) } }
+    fun startScenario(cid: String, index: Int) { scope.launch { queue(cid).send(Request.Scenario(index)) } }
+
+    /** Reads the chat into the model while he is typing, so the reply starts quickly. */
+    fun prefill(cid: String) { scope.launch { queue(cid).send(Request.Prefill) } }
+
+    fun editAndReply(cid: String, m: MessageEntity, newText: String) {
+        scope.launch {
+            chats.editText(m, newText.trim())
+            chats.deleteAfter(cid, m.id)
+            queue(cid).send(Request.Reply(newText.trim()))
+        }
+    }
+
+    // ------------------------------------------------------------------ worker
+
+    private suspend fun worker(cid: String, ch: Channel<Request>) {
+        for (first in ch) {
+            // Coalesce: several unanswered messages get one reply; prefill is skipped if real work is waiting.
+            var req = first
+            while (true) {
+                val next = ch.tryReceive().getOrNull() ?: break
+                req = when {
+                    next is Request.Prefill -> req
+                    req is Request.Prefill -> next
+                    req is Request.Reply && next is Request.Reply -> next
+                    else -> { process(cid, req); next }
+                }
+            }
+            process(cid, req)
+        }
+    }
+
+    private suspend fun process(cid: String, req: Request) {
+        val p = characters.get(cid) ?: return
+        try {
+            when (req) {
+                is Request.Prefill -> runCatching { generator.prefill(p) }
+                is Request.Reply -> reply(p, req.text)
+                is Request.Regenerate -> regenerateNow(p, req.messageId)
+                is Request.Scenario -> scenario(p, req.index)
+            }
+        } catch (e: LlmException) {
+            set(cid) { it.copy(error = e.message) }
+        } catch (e: Exception) {
+            set(cid) { it.copy(error = "Something went wrong: ${e.message}") }
+        } finally {
+            set(cid) { it.copy(typing = false, activity = null) }
+        }
+    }
+
+    private suspend fun reply(p: Persona, msg: String) {
+        val cid = p.id
+        val s = settingsRepo.current()
+        when (val verdict = safety.checkInput(msg, p, p.petNames.firstOrNull())) {
+            is InputVerdict.Crisis -> { deliver(p, verdict.reply); return }
+            is InputVerdict.Deflect -> { typingPause(cid, verdict.reply); deliver(p, verdict.reply); return }
+            InputVerdict.Allow -> Unit
+        }
+        if (PhotoRequest.isRequest(msg)) {
+            when {
+                !images.isSupported() -> set(cid) { it.copy(notice = "Photos need a phone with 6 GB+ RAM and a newer processor.") }
+                !images.isInstalled() -> set(cid) { it.copy(notice = "To get photos, download the Photo model in Settings → AI model.") }
+                else -> { sendPhoto(p); return }
+            }
+        }
+        val state = chats.state(cid)
+        val voiceStyle = when {
+            VoiceRequest.isRequest(msg) -> {
+                if (!voice.isInstalled()) {
+                    set(cid) { it.copy(notice = "To get voice notes, download the Voice model (130 MB) in Settings → AI model.") }
+                    null
+                } else VoiceStyle.fromText(msg, VoiceStyle.fromMood(state.mood))
+            }
+            s.spontaneousVoice && voice.isInstalled() && Random.nextFloat() < 0.08f && chats.count(cid) > 6 -> VoiceStyle.fromMood(state.mood)
+            else -> null
+        }
+        answer(p, s, voiceStyle = voiceStyle)
+        MemoryWorker.schedule(context, cid, immediate = state.messagesSinceExtraction >= 10)
+    }
+
+    private suspend fun answer(p: Persona, s: AppSettings, instruction: String? = null, voiceStyle: VoiceStyle? = null) {
+        val cid = p.id
+        set(cid) { it.copy(typing = true, error = null) }
+        val voiceNote = voiceStyle?.let {
+            "Your reply will be sent as a VOICE NOTE, so write exactly what you say out loud, like a real woman " +
+                "recording a voice message: natural, unscripted, with little hesitations (umm, mmm), pauses (...), " +
+                "breaths and small laughs where they fit. ${it.instruction} No emojis, no *actions* except sounds " +
+                "like *giggles*, *moans*, *sighs*. 1-4 sentences. If you speak Hindi or Hinglish, write it in Devanagari script."
+        }
+        if (voiceNote != null) set(cid) { it.copy(activity = "recording a voice note…") }
+        val history = chats.recent(cid, 60)
+        val res = generator.generate(p, history, listOfNotNull(instruction, voiceNote).joinToString(" ").ifBlank { null })
+        if (res.followUpIds.isNotEmpty()) memories.markFollowedUp(res.followUpIds)
+        if (voiceStyle != null && !res.replacedBySafety) {
+            val clip = voice.speak(p, res.text, voiceStyle, "${cid}_${System.currentTimeMillis()}.wav")
+            chats.addVoice(cid, res.text, clip.path, clip.durationMs, promptText = res.promptText)
+            notifyIfAway(p, "🎤 Voice message")
+            return
+        }
+        set(cid) { it.copy(typing = false) }
+        val bubbles = PromptBuilder.splitBubbles(res.text)
+        bubbles.forEachIndexed { i, b ->
+            if (i > 0) typingPause(cid, b)
+            chats.addReply(cid, b, promptText = if (i == 0) res.promptText else "")
+        }
+        notifyIfAway(p, res.text)
+        if (s.quickReplies) suggestQuickReplies(p)
+    }
+
+    private suspend fun sendPhoto(p: Persona) {
+        val cid = p.id
+        set(cid) { it.copy(activity = "choosing a photo…", error = null) }
+        val instruction = "He asked for a photo of you and you are sending one right now. Answer with EXACTLY two lines and nothing else:\n" +
+            "CAPTION: the short message you send with the photo, in character, flirty if it fits\n" +
+            "PHOTO: comma-separated keywords describing the photo for the camera: what you are wearing (or not wearing, if he asked and you're okay with it), " +
+            "pose, facial expression, where you are, lighting, camera angle (selfie / mirror selfie / taken by a friend). " +
+            "Describe only yourself, an adult woman. Do not describe your face or hair colour."
+        val res = generator.generate(p, chats.recent(cid, 40), instruction)
+        val (caption, scene) = photos.parse(res.text, p)
+        if (safety.checkInput(scene, p, null) is InputVerdict.Deflect) {
+            deliver(p, safety.deflect(HardRule.MINORS, p.petNames.firstOrNull()))
+            return
+        }
+        chats.addReply(cid, caption, promptText = res.promptText)
+        photos.send(p, caption = "", scene = scene)
+    }
+
+    private suspend fun regenerateNow(p: Persona, messageId: Long) {
+        val cid = p.id
+        val m = chats.get(messageId) ?: return
+        set(cid) { it.copy(typing = true, error = null) }
+        val history = chats.recent(cid, 60).takeWhile { it.id < m.id }
+        val res = generator.generate(p, history)
+        chats.addAlternate(chats.get(m.id) ?: m, res.text)
+    }
+
+    private suspend fun scenario(p: Persona, index: Int) {
+        val sc = p.scenarios.getOrNull(index) ?: return
+        if (!modelManager.hasChatModel()) { chats.addReply(p.id, "*${sc.prompt}* " + p.greeting); return }
+        answer(p, settingsRepo.current(), instruction = "Start this roleplay scenario now: \"${sc.title}\" — ${sc.prompt} " +
+            "Open the scene in character with a short message, setting the mood.")
+    }
+
+    private suspend fun deliver(p: Persona, text: String) {
+        chats.addReply(p.id, text)
+        notifyIfAway(p, text)
+    }
+
+    private suspend fun typingPause(cid: String, reply: String) {
+        set(cid) { it.copy(typing = true) }
+        delay((400L + reply.length * 18L).coerceAtMost(2200L))
+        set(cid) { it.copy(typing = false) }
+    }
+
+    /** Reply finished while he was elsewhere: unread badge + notification. */
+    private suspend fun notifyIfAway(p: Persona, preview: String) {
+        if (visibleChat == p.id) return
+        chats.updateState(p.id) { it.copy(unread = it.unread + 1) }
+        Notifications.showMessage(context, p.id, p.name, preview.take(80), settingsRepo.current().discreetNotifications)
+    }
+
+    private suspend fun suggestQuickReplies(p: Persona) {
+        runCatching {
+            val last = chats.recent(p.id, 6).joinToString("\n") { (if (it.fromUser) "Him: " else "${p.name}: ") + it.text }
+            val raw = generator.complete(
+                "Suggest 3 short replies (max 6 words each) he could send next. Output them one per line, no numbering.",
+                last, maxTokens = 60, temperature = 0.7f,
+            )
+            val q = raw.lines().map { it.trim().trim('-', '•', '"', ' ') }.filter { it.isNotBlank() && it.length < 60 }.take(3)
+            set(p.id) { it.copy(quickReplies = q) }
+        }
+    }
+
+    fun stopAll() = engine.stop()
+}

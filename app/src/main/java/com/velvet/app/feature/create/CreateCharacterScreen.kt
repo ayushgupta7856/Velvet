@@ -1,6 +1,15 @@
 package com.velvet.app.feature.create
 
 import androidx.compose.foundation.layout.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -38,7 +47,43 @@ class CreateCharacterViewModel @Inject constructor(
     private val safety: SafetyGate,
     private val voice: VoiceEngine,
     private val player: VoicePlayer,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
+    private val images: com.velvet.app.core.image.ImageEngine,
 ) : ViewModel() {
+    var photoBusy by mutableStateOf<String?>(null)
+        private set
+
+    fun canGeneratePhoto() = images.isSupported() && images.isInstalled()
+
+    private fun avatarFile(id: String) = java.io.File(context.filesDir, "avatars").apply { mkdirs() }.let { java.io.File(it, "$id.jpg") }
+
+    /** Copies a picked picture into app storage (downscaled), returns its path. */
+    fun importPhoto(uri: android.net.Uri, id: String, done: (String) -> Unit) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val bmp = context.contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it) }
+            val scale = minOf(1f, 900f / maxOf(bmp.width, bmp.height))
+            val out = android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
+            val f = avatarFile(id)
+            f.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+            f.absolutePath
+        }.onSuccess { path -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { done(path) } }
+            .onFailure { error = "Couldn't use that picture: ${it.message}" }
+    }
+
+    /** Makes a portrait on the phone from her description. */
+    fun generatePhoto(draft: Persona, done: (String) -> Unit) = viewModelScope.launch {
+        photoBusy = "Making her photo… (1–4 min)"
+        runCatching {
+            val f = images.generate(draft, "fully clothed, upper body portrait, looking at camera, soft smile, bright natural light", explicitAllowed = false, extraSeed = 0)
+            images.release()
+            val dst = avatarFile(draft.id)
+            f.copyTo(dst, overwrite = true)
+            f.delete()
+            dst.absolutePath
+        }.onSuccess(done).onFailure { error = "Photo failed: ${it.message}" }
+        photoBusy = null
+    }
+
     private val editId: String? = handle.get<String>("id")?.takeIf { it.isNotBlank() && it != "new" }
     var existing by mutableStateOf<Persona?>(null)
         private set
@@ -105,6 +150,13 @@ fun CreateCharacterScreen(onBack: () -> Unit, onSaved: (String) -> Unit, vm: Cre
     var voiceName by remember { mutableStateOf(e?.voice ?: "af_bella") }
     var voiceSpeed by remember { mutableFloatStateOf(e?.voiceSpeed ?: 1f) }
     var petNames by remember { mutableStateOf(e?.petNames?.joinToString(", ") ?: "") }
+    val charId = remember { e?.id ?: "custom_${System.currentTimeMillis()}" }
+    var avatarPath by remember { mutableStateOf(e?.avatarPath ?: "") }
+    var notRealPerson by remember { mutableStateOf(e?.avatarPath?.isNotBlank() == true) }
+    var pickedFromGallery by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.importPhoto(uri, charId) { avatarPath = it; pickedFromGallery = true; notRealPerson = false }
+    }
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -117,6 +169,43 @@ fun CreateCharacterScreen(onBack: () -> Unit, onSaved: (String) -> Unit, vm: Cre
     }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("She's an original adult character (18+). Real people's names aren't allowed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // ---- her photo
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val bmp = remember(avatarPath) {
+                    avatarPath.takeIf { it.isNotBlank() }?.let { android.graphics.BitmapFactory.decodeFile(it)?.asImageBitmap() }
+                }
+                Box(Modifier.size(96.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center) {
+                    if (bmp != null) Image(bmp, "Her photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Text("No photo", style = MaterialTheme.typography.labelSmall)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        Text("Choose from gallery")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            vm.generatePhoto(Persona(id = charId, name = name.ifBlank { "Her" }, age = age.toIntOrNull()?.coerceAtLeast(18) ?: 22,
+                                category = category.key, occupation = occupation, city = city, tagline = "", personality = "",
+                                speakingStyle = "", backstory = "", relationship = "", greeting = "",
+                                appearance = appearance.ifBlank { "beautiful woman" },
+                                imageSeed = e?.imageSeed ?: (charId.hashCode().toLong() and 0x7fffffff))) {
+                                avatarPath = it; pickedFromGallery = false; notRealPerson = true
+                            }
+                        },
+                        enabled = vm.canGeneratePhoto() && vm.photoBusy == null,
+                    ) { Text("Generate from her look") }
+                    vm.photoBusy?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                    if (!vm.canGeneratePhoto()) Text("Generating needs the Photo model (Settings → AI model).", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (pickedFromGallery) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(notRealPerson, { notRealPerson = it })
+                    Text("This picture is not of a real person and shows an adult", style = MaterialTheme.typography.bodySmall)
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it.take(30) }, Modifier.weight(2f), label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(age, { age = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text("Age") },
@@ -151,8 +240,9 @@ fun CreateCharacterScreen(onBack: () -> Unit, onSaved: (String) -> Unit, vm: Cre
             OutlinedTextField(greeting, { greeting = it }, Modifier.fillMaxWidth(), label = { Text("Her first message to you") }, minLines = 2)
             vm.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = {
+                if (pickedFromGallery && !notRealPerson) { vm.error = "Please confirm the picture is not of a real person, or remove it."; return@Button }
                 val p = Persona(
-                    id = e?.id ?: "custom_${System.currentTimeMillis()}",
+                    id = charId,
                     name = name.trim(), age = age.toIntOrNull() ?: 0, category = category.key,
                     occupation = occupation.trim(), city = city.trim(), tagline = tagline.trim().ifBlank { "Made by you" },
                     personality = personality.trim(), speakingStyle = style.trim(), backstory = backstory.trim(),
@@ -166,6 +256,7 @@ fun CreateCharacterScreen(onBack: () -> Unit, onSaved: (String) -> Unit, vm: Cre
                     voice = voiceName, voiceSpeed = voiceSpeed,
                     appearance = appearance.trim(), imageSeed = e?.imageSeed ?: Random.nextLong(1, 2_000_000_000),
                     custom = true,
+                    avatarPath = if (avatarPath.isNotBlank() && (!pickedFromGallery || notRealPerson)) avatarPath else "",
                 )
                 scope.launch { vm.save(p)?.let(onSaved) }
             }, modifier = Modifier.fillMaxWidth()) { Text("Save") }

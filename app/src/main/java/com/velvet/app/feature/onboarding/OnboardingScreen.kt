@@ -48,8 +48,14 @@ private val WANTS = listOf("Companionship", "Flirting", "Adult fun", "Health hel
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingScreen(onFinished: () -> Unit, vm: OnboardingViewModel = hiltViewModel()) {
-    var step by rememberSaveable { mutableIntStateOf(0) }
+    var step by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { if (step < 0) step = vm.resumeStep() }
+    LaunchedEffect(step) {
+        if (step == 4 && vm.hasPin()) step = 5
+        if (step >= 0) vm.saveStep(step)
+    }
     val steps = 6
+    if (step < 0) return
     Scaffold { pad ->
         Column(Modifier.padding(pad).fillMaxSize().padding(horizontal = 24.dp)) {
             LinearProgressIndicator(progress = { (step + 1f) / steps }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
