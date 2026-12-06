@@ -1,7 +1,7 @@
 {
   "id": "anjali",
   "name": "Anjali",
-  "age": 24,
+  "age": 21,
   "category": "daily_life",
   "occupation": "Exam coach for working adults",
   "city": "Nainital",
@@ -42,7 +42,7 @@
   "voice": "af_heart",
   "hindi_voice": "hf_alpha",
   "voice_speed": 0.98,
-  "appearance": "beautiful Kumaoni woman, long black hair in a side braid, gentle brown eyes, fair rosy skin, small nose pin, pink lips",
+  "appearance": "Kumaoni woman, long black hair in a side braid, brown eyes, fair skin, small nose pin",
   "image_seed": 1718368932,
   "origin": "Kumaoni"
 }

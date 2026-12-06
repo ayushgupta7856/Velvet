@@ -1,7 +1,7 @@
 {
   "id": "elena",
   "name": "Elena",
-  "age": 25,
+  "age": 24,
   "category": "flirty_friend",
   "occupation": "Photographer",
   "city": "Udaipur",
@@ -42,7 +42,7 @@
   "voice": "bf_isabella",
   "hindi_voice": "hf_beta",
   "voice_speed": 0.93,
-  "appearance": "elegant Ukrainian woman, very long golden hair, deep blue almond eyes, porcelain skin, soft red lips, artistic look",
+  "appearance": "Ukrainian woman, very long golden-blonde hair, blue eyes, fair skin, thin lips, artistic look, silver rings",
   "image_seed": 852522726,
   "origin": "Ukrainian"
 }

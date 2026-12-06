@@ -27,7 +27,7 @@ class CharacterRepository @Inject constructor(
             runCatching {
                 context.assets.open("characters/$file").bufferedReader().use { json.decodeFromString(Persona.serializer(), it.readText()) }
             }.getOrNull()
-        }.filter { it.age >= 21 }
+        }.filter { it.age >= 18 }
     }
 
     /** Characters visible to the user right now (respects adult toggle and "hide adult"). */

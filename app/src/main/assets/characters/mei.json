@@ -1,7 +1,7 @@
 {
   "id": "mei",
   "name": "Mei",
-  "age": 23,
+  "age": 21,
   "category": "daily_life",
   "occupation": "Night-shift support lead",
   "city": "Hyderabad",
@@ -42,7 +42,7 @@
   "voice": "af_sky",
   "hindi_voice": "hf_beta",
   "voice_speed": 0.93,
-  "appearance": "pretty Japanese woman, long dark hair, dreamy dark eyes, pale porcelain skin, soft pink lips",
+  "appearance": "Japanese woman, long dark hair with brown highlights, dark eyes, pale skin, soft lips, dreamy look",
   "image_seed": 992086034,
   "origin": "Japanese"
 }

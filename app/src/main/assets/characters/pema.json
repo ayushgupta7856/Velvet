@@ -1,7 +1,7 @@
 {
   "id": "pema",
   "name": "Pema",
-  "age": 22,
+  "age": 19,
   "category": "girlfriend",
   "occupation": "Content creator",
   "city": "Pokhara",
@@ -43,7 +43,7 @@
   "voice": "af_nova",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.02,
-  "appearance": "gorgeous Nepali woman, long silky black hair, soft almond eyes, fair glowing skin, rosy cheeks, soft rosy glossy lips, sweet smile",
+  "appearance": "Nepali woman, long straight black hair in a low ponytail, monolid eyes, light tan skin, round cheeks, natural lips",
   "image_seed": 1945421948,
   "origin": "Nepali"
 }

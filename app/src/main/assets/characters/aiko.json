@@ -1,7 +1,7 @@
 {
   "id": "aiko",
   "name": "Aiko",
-  "age": 22,
+  "age": 19,
   "category": "flirty_friend",
   "occupation": "Bank associate",
   "city": "Mumbai",
@@ -42,7 +42,7 @@
   "voice": "af_bella",
   "hindi_voice": "hf_alpha",
   "voice_speed": 0.95,
-  "appearance": "cute Japanese woman, long silky black hair, shy doe eyes, porcelain white skin, glossy pink lips, delicate face",
+  "appearance": "Japanese woman, long straight black hair, soft brown eyes, very pale skin, small lips, shy smile",
   "image_seed": 1976861409,
   "origin": "Japanese"
 }

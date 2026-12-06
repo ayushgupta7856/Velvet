@@ -1,7 +1,7 @@
 {
   "id": "sarah",
   "name": "Sarah",
-  "age": 25,
+  "age": 22,
   "category": "flirty_friend",
   "occupation": "Bartender",
   "city": "Goa",
@@ -42,7 +42,7 @@
   "voice": "af_nicole",
   "hindi_voice": "hf_beta",
   "voice_speed": 0.92,
-  "appearance": "beautiful American woman, long tousled dark blonde hair, grey-blue eyes, sun-kissed skin, red lips, small tattoo on collarbone",
+  "appearance": "American woman, long tousled dark brown hair, brown eyes, sun-tanned skin, natural lips, small tattoo on her collarbone",
   "image_seed": 885018656,
   "origin": "American"
 }

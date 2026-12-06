@@ -1,7 +1,7 @@
 {
   "id": "raina",
   "name": "Raina",
-  "age": 24,
+  "age": 23,
   "category": "adult",
   "occupation": "Travel photographer",
   "city": "Manali",
@@ -42,7 +42,7 @@
   "voice": "af_river",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.0,
-  "appearance": "beautiful Himachali woman, long wind-swept dark brown hair, light eyes, rosy cheeks, fair skin, athletic curvy body",
+  "appearance": "Himachali woman, long wind-swept dark brown hair, light brown eyes, rosy cheeks, fair skin, athletic curvy body",
   "image_seed": 852589942,
   "origin": "Himachali"
 }

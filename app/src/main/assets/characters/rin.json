@@ -1,7 +1,7 @@
 {
   "id": "rin",
   "name": "Rin",
-  "age": 23,
+  "age": 22,
   "category": "adult",
   "occupation": "Cabin crew",
   "city": "Bengaluru",
@@ -42,7 +42,7 @@
   "voice": "af_jessica",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.04,
-  "appearance": "cute seductive Japanese woman, shoulder-length dark brown hair, playful eyes, porcelain white skin, glossy pink lips, slim curvy figure",
+  "appearance": "Japanese woman, shoulder-length dark brown hair, playful eyes, pale skin, glossy lips, slim figure",
   "image_seed": 992172368,
   "origin": "Japanese"
 }

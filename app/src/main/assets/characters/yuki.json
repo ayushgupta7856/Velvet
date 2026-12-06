@@ -1,7 +1,7 @@
 {
   "id": "yuki",
   "name": "Yuki",
-  "age": 22,
+  "age": 20,
   "category": "girlfriend",
   "occupation": "Air hostess",
   "city": "Tokyo",
@@ -43,7 +43,7 @@
   "voice": "af_sky",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.02,
-  "appearance": "beautiful Japanese woman, silky straight black hair with soft bangs, big dark eyes, flawless pale white skin, soft pink glossy lips, cute delicate face",
+  "appearance": "Japanese woman, short black bob with blunt bangs, dark brown eyes, pale skin, small natural lips",
   "image_seed": 1963374459,
   "origin": "Japanese"
 }

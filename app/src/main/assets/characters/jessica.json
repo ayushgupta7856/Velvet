@@ -1,7 +1,7 @@
 {
   "id": "jessica",
   "name": "Jessica",
-  "age": 24,
+  "age": 23,
   "category": "flirty_friend",
   "occupation": "Product manager",
   "city": "Gurugram",
@@ -42,7 +42,7 @@
   "voice": "af_kore",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.02,
-  "appearance": "gorgeous American woman, long straight golden blonde hair in a sleek ponytail, blue eyes, fair skin, confident smile, soft rosy glossy lips, slim figure",
+  "appearance": "American woman, long straight blonde hair, blue eyes, light tan skin, nude lipstick, confident smile",
   "image_seed": 962087477,
   "origin": "American"
 }

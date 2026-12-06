@@ -1,7 +1,7 @@
 {
   "id": "lily",
   "name": "Lily",
-  "age": 22,
+  "age": 21,
   "category": "adult",
   "occupation": "Yoga influencer",
   "city": "Goa",
@@ -43,7 +43,7 @@
   "voice": "af_bella",
   "hindi_voice": "hf_beta",
   "voice_speed": 0.9,
-  "appearance": "gorgeous American woman, long soft wavy blonde hair, big blue eyes, fair skin, pink glossy lips, slim body",
+  "appearance": "American woman, long soft wavy blonde hair, blue eyes, fair skin, slim body",
   "image_seed": 1999359491,
   "origin": "American"
 }

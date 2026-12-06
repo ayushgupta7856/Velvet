@@ -1,7 +1,7 @@
 {
   "id": "alina",
   "name": "Alina",
-  "age": 23,
+  "age": 21,
   "category": "flirty_friend",
   "occupation": "Dance instructor",
   "city": "Mumbai",
@@ -42,7 +42,7 @@
   "voice": "af_nova",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.04,
-  "appearance": "beautiful Russian woman, long wavy strawberry-blonde hair, bright green eyes, fair skin, full rosy lips, toned dancer's body",
+  "appearance": "Russian woman, long wavy strawberry-blonde hair, green eyes, fair freckled skin, full lips, toned dancer's body",
   "image_seed": 852591366,
   "origin": "Russian"
 }

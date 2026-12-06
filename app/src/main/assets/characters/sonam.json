@@ -1,7 +1,7 @@
 {
   "id": "sonam",
   "name": "Sonam",
-  "age": 23,
+  "age": 20,
   "category": "daily_life",
   "occupation": "Barista and artist",
   "city": "Gangtok",
@@ -42,7 +42,7 @@
   "voice": "bf_lily",
   "hindi_voice": "hf_alpha",
   "voice_speed": 0.97,
-  "appearance": "cute Sikkimese woman, straight black hair with bangs, warm smile, fair glowing skin, soft rosy glossy lips",
+  "appearance": "Sikkimese woman, straight black hair with bangs, monolid eyes, fair skin, warm smile",
   "image_seed": 357451451,
   "origin": "Sikkimese"
 }

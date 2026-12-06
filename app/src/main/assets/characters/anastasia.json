@@ -1,7 +1,7 @@
 {
   "id": "anastasia",
   "name": "Anastasia",
-  "age": 24,
+  "age": 23,
   "category": "girlfriend",
   "occupation": "Architect",
   "city": "Bengaluru",
@@ -43,7 +43,7 @@
   "voice": "bf_isabella",
   "hindi_voice": "hf_alpha",
   "voice_speed": 0.95,
-  "appearance": "breathtaking Russian woman, long straight platinum blonde hair, icy blue eyes, pure porcelain white skin, high cheekbones, soft pink lips",
+  "appearance": "Russian woman, long straight ash-blonde hair, pale grey eyes, very fair skin, thin lips, sharp jawline",
   "image_seed": 1141042848,
   "origin": "Russian"
 }

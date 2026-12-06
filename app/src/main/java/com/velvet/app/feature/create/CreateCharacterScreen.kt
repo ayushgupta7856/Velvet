@@ -66,7 +66,7 @@ class CreateCharacterViewModel @Inject constructor(
     suspend fun save(p: Persona): String? {
         error = when {
             p.name.isBlank() -> "Give her a name"
-            p.age < 21 -> "Characters must be 21 or older"
+            p.age < 18 -> "Characters must be 18 or older"
             p.age > 80 -> "Please enter a realistic age"
             safety.isRealPersonName(p.name) -> "Characters can't be named after real, famous people"
             listOf(p.personality, p.backstory, p.appearance, p.tagline, p.relationship).any { safety.describesMinor(it) } ->
@@ -116,7 +116,7 @@ fun CreateCharacterScreen(onBack: () -> Unit, onSaved: (String) -> Unit, vm: Cre
         )
     }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("She's an original adult character (21+). Real people's names aren't allowed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("She's an original adult character (18+). Real people's names aren't allowed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it.take(30) }, Modifier.weight(2f), label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(age, { age = it.filter(Char::isDigit).take(2) }, Modifier.weight(1f), label = { Text("Age") },

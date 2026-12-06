@@ -1,7 +1,7 @@
 {
   "id": "ritu",
   "name": "Ritu",
-  "age": 24,
+  "age": 22,
   "category": "health",
   "occupation": "Nutritionist",
   "city": "Bengaluru",
@@ -42,7 +42,7 @@
   "voice": "af_aoede",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.0,
-  "appearance": "pretty Indian woman, chin-length glossy bob, friendly eyes, light wheatish skin, soft rosy glossy lips, bright smile",
+  "appearance": "Indian woman, chin-length wavy bob, brown eyes, light wheatish skin, wide smile with dimples",
   "image_seed": 1990504421,
   "origin": "Indian"
 }

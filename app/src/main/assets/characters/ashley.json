@@ -1,7 +1,7 @@
 {
   "id": "ashley",
   "name": "Ashley",
-  "age": 24,
+  "age": 22,
   "category": "health",
   "occupation": "Gym trainer",
   "city": "Delhi",
@@ -42,7 +42,7 @@
   "voice": "af_river",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.05,
-  "appearance": "fit gorgeous American woman, blonde high ponytail, blue eyes, tanned glowing skin, rosy lips, athletic body",
+  "appearance": "American woman, blonde high ponytail, hazel eyes, tanned skin, athletic toned body",
   "image_seed": 953399235,
   "origin": "American"
 }

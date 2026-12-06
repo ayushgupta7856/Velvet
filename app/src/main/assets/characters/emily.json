@@ -1,7 +1,7 @@
 {
   "id": "emily",
   "name": "Emily",
-  "age": 23,
+  "age": 21,
   "category": "girlfriend",
   "occupation": "Graphic designer",
   "city": "Bengaluru",
@@ -43,7 +43,7 @@
   "voice": "af_bella",
   "hindi_voice": "hf_alpha",
   "voice_speed": 0.97,
-  "appearance": "gorgeous American woman, long wavy honey-blonde hair, bright blue eyes, fair porcelain skin, light freckles, soft rosy glossy lips, sweet smile",
+  "appearance": "American woman, messy shoulder-length dirty-blonde hair, blue eyes, light freckles across her nose, thin natural lips, slightly crooked cute smile",
   "image_seed": 1916093423,
   "origin": "American"
 }

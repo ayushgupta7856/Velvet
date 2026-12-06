@@ -1,7 +1,7 @@
 {
   "id": "simran",
   "name": "Simran",
-  "age": 22,
+  "age": 20,
   "category": "daily_life",
   "occupation": "Morning show radio host",
   "city": "Chandigarh",
@@ -42,7 +42,7 @@
   "voice": "af_nova",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.07,
-  "appearance": "gorgeous Punjabi woman, long silky dark brown hair, big bright smile, fair skin, rosy cheeks, soft rosy glossy lips",
+  "appearance": "Punjabi woman, long straight dark-brown hair, brown eyes, fair skin, big bright smile, rosy cheeks",
   "image_seed": 1414586449,
   "origin": "Indian"
 }

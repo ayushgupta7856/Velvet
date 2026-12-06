@@ -1,7 +1,7 @@
 {
   "id": "kavya",
   "name": "Kavya",
-  "age": 22,
+  "age": 19,
   "category": "close_friend",
   "occupation": "Recent college graduate",
   "city": "Chennai",
@@ -43,7 +43,7 @@
   "voice": "af_aoede",
   "hindi_voice": "hf_alpha",
   "voice_speed": 1.06,
-  "appearance": "cute South Indian woman, long curly black hair, big sparkling eyes, glowing caramel skin, soft rosy glossy lips, cheerful smile",
+  "appearance": "South Indian woman, thick curly black hair, big dark eyes, dusky brown skin, full lips, small nose stud",
   "image_seed": 877542029,
   "origin": "Indian"
 }

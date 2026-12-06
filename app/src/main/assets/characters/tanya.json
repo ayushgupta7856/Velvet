@@ -1,7 +1,7 @@
 {
   "id": "tanya",
   "name": "Tanya",
-  "age": 24,
+  "age": 22,
   "category": "flirty_friend",
   "occupation": "Neighbour, interior designer",
   "city": "Dehradun",
@@ -42,7 +42,7 @@
   "voice": "af_jessica",
   "hindi_voice": "hf_alpha",
   "voice_speed": 0.98,
-  "appearance": "pretty Garhwali woman, shoulder-length layered auburn-brown hair, warm hazel eyes, fair rosy skin, soft rosy glossy lips, curvy figure",
+  "appearance": "Garhwali woman, shoulder-length layered brown hair, light brown eyes, fair skin, full lips, curvy figure",
   "image_seed": 877404750,
   "origin": "Garhwali"
 }

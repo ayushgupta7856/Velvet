@@ -1,7 +1,7 @@
 {
   "id": "dolma",
   "name": "Dolma",
-  "age": 25,
+  "age": 24,
   "category": "health",
   "occupation": "Yoga and mindfulness teacher",
   "city": "Rishikesh",
@@ -42,7 +42,7 @@
   "voice": "af_heart",
   "hindi_voice": "hf_beta",
   "voice_speed": 0.9,
-  "appearance": "serene Nepali woman, long straight black hair, calm almond eyes, fair glowing skin, natural pink lips",
+  "appearance": "Nepali woman, long straight black hair, calm almond eyes, warm light-brown skin, natural lips",
   "image_seed": 850395154,
   "origin": "Nepali"
 }

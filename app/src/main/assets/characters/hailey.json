@@ -1,7 +1,7 @@
 {
   "id": "hailey",
   "name": "Hailey",
-  "age": 24,
+  "age": 21,
   "category": "daily_life",
   "occupation": "Finance analyst",
   "city": "Chennai",
@@ -42,7 +42,7 @@
   "voice": "af_sarah",
   "hindi_voice": "hf_alpha",
   "voice_speed": 0.97,
-  "appearance": "pretty American woman, wavy golden-blonde hair, blue-green eyes, fair skin, soft pink lips",
+  "appearance": "American woman, long wavy light-brown hair with blonde highlights, blue-green eyes, fair skin, natural pink lips",
   "image_seed": 953414045,
   "origin": "American"
 }

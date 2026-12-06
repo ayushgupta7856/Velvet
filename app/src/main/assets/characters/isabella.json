@@ -1,7 +1,7 @@
 {
   "id": "isabella",
   "name": "Isabella",
-  "age": 25,
+  "age": 24,
   "category": "adult",
   "occupation": "Novelist",
   "city": "Mumbai",
@@ -42,7 +42,7 @@
   "voice": "af_nicole",
   "hindi_voice": "hf_beta",
   "voice_speed": 0.88,
-  "appearance": "breathtaking American woman, long silky dark auburn hair, green eyes, porcelain skin, full glossy red lips, curvy figure",
+  "appearance": "American woman, long silky dark auburn hair, green eyes, pale skin, full red lips, curvy figure",
   "image_seed": 828943038,
   "origin": "American"
 }
