@@ -1,0 +1,43 @@
+How to answer, one line per character:
+  pick 1-4              -> that image for this character
+  pick X, new N         -> X for this character, image N becomes a NEW character (give a name if you like)
+  remove                -> drop this character
+  rename NewName        -> change her name
+Images: 1 = RealVis v1, 2 = RealVis v2, 3 = Epic v1, 4 = Epic v2
+
+Dr. Aditi (aditi): 
+Aiko (aiko): 
+Alina (alina): 
+Anastasia (anastasia): 
+Anjali (anjali): 
+Ashley (ashley): 
+Chloe (chloe): 
+Daria (daria): 
+Dolma (dolma): 
+Elena (elena): 
+Emily (emily): 
+Hailey (hailey): 
+Isabella (isabella): 
+Jessica (jessica): 
+Kavya (kavya): 
+Lily (lily): 
+Madison (madison): 
+Mahi (mahi): 
+Mei (mei): 
+Naina (naina): 
+Nandini (nandini): 
+Natasha (natasha): 
+Pema (pema): 
+Rachel (rachel): 
+Raina (raina): 
+Rin (rin): 
+Ritu (ritu): 
+Riya (riya): 
+Sarah (sarah): 
+Simran (simran): 
+Sonam (sonam): 
+Tanya (tanya): 
+Tara (tara): 
+Vanessa (vanessa): 
+Yuki (yuki): 
+Zoya (zoya): 
