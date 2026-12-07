@@ -80,6 +80,8 @@ private:
     std::string piece(llama_token t) const;
     int decode_range(const std::vector<llama_token> &tokens, size_t from, size_t to, bool want_last_logits);
     void snapshot(const std::vector<llama_token> &tokens, size_t n);
+    void fit_threads();
+    int want_threads_ = 4, want_threads_batch_ = 4;
 
     llama_model *model_ = nullptr;
     llama_context *ctx_ = nullptr;

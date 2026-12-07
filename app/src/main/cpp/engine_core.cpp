@@ -6,6 +6,9 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #include "ggml-backend.h"
 
@@ -73,6 +76,8 @@ bool Engine::load(const std::string &path, int n_ctx, int n_threads, bool embedd
     ctx_ = llama_init_from_model(model_, cp);
     if (!ctx_) { llama_model_free(model_); model_ = nullptr; return false; }
     vocab_ = llama_model_get_vocab(model_);
+    want_threads_ = n_threads;
+    want_threads_batch_ = (int) cp.n_threads_batch;
     batch_ = llama_batch_ext_init(ctx_);
     embedding_ = embedding;
     const char *tmpl = llama_model_chat_template(model_, nullptr);
@@ -201,9 +206,29 @@ bool Engine::load_checkpoint(const std::string &path) {
     return ok;
 }
 
+// Android moves apps between CPU sets (e.g. fewer/slower cores in the background). More threads
+// than usable cores makes llama.cpp's spinning threads wait on each other: measured ~100x slower.
+// So before each request the thread counts are capped to the cores this process may use now.
+void Engine::fit_threads() {
+    int avail = 0;
+#ifdef __linux__
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) == 0) avail = CPU_COUNT(&set);
+#endif
+    if (avail <= 0) return;
+    int t = std::max(1, std::min(want_threads_, avail));
+    int tb = std::max(1, std::min(want_threads_batch_, avail));
+    if (t != llama_n_threads(ctx_) || tb != llama_n_threads_batch(ctx_)) {
+        llama_set_n_threads(ctx_, t, tb);
+        LOGI("threads now %d/%d (usable cores %d)", t, tb, avail);
+    }
+}
+
 int Engine::generate(const std::string &stable, const std::string &tail, const SamplingParams &sp,
                      const std::function<bool(const std::string &)> &on_text) {
     if (!ctx_ || embedding_) return -1;
+    fit_threads();
     stop_.store(false);
     stats_ = Stats();
     std::vector<llama_token> tokens;
