@@ -37,6 +37,9 @@ class ReplyGenerator @Inject constructor(
     private val relationship: RelationshipEngine,
     private val safety: SafetyGate,
 ) {
+    /** Where the time of the last reply went (shown in Settings → AI model → Performance). */
+    val lastTiming = kotlinx.coroutines.flow.MutableStateFlow("")
+
     /** A prompt split for the engine: [stable] is repeated by the next prompt of this chat, [tail] is not. */
     data class Prompt(val stable: String, val tail: String, val followUps: List<Long>)
 
@@ -151,19 +154,31 @@ class ReplyGenerator @Inject constructor(
         instruction: String? = null,
         onPartial: (String) -> Unit = {},
     ): GenerationResult {
+        val tLoad = System.currentTimeMillis()
+        val wasLoaded = engine.isLoaded
         if (!modelManager.ensureLoaded()) throw LlmException("No AI model installed. Download one in Settings → Model.")
+        val loadMs = System.currentTimeMillis() - tLoad
         val s = settingsRepo.current()
         var note: String? = instruction
         var lastFail: OutputVerdict.Fail? = null
         val prefix = engine.assistantPrefix()
         val maxTokens = s.maxReplyTokens.coerceAtMost(if (instruction == null) 160 else 220)
         repeat(2) { attempt ->
+            val tBuild = System.currentTimeMillis()
             val pr = buildPrompt(p, history, note, maxTokens)
+            val buildMs = System.currentTimeMillis() - tBuild
+            val tGen = System.currentTimeMillis()
             val sb = StringBuilder()
             engine.generate(pr.tail, sampling(p, maxTokens, s.temperatureOffset), stable = pr.stable, chatKey = p.id).collect { chunk ->
                 sb.append(chunk)
                 onPartial(PromptBuilder.visible(sb.toString(), p.name))
             }
+            val st = engine.lastStats.value
+            lastTiming.value = "Last reply: model ${if (wasLoaded) "already loaded" else "loaded in %.1f s".format(loadMs / 1000f)} · " +
+                "memories+prompt %.1f s · read %d new tokens in %.1f s%s · wrote %d tokens in %.1f s".format(
+                    buildMs / 1000f, st.promptTokens - st.reusedTokens, st.promptMs / 1000f,
+                    if (st.fromCheckpoint) " (chat restored from checkpoint)" else "",
+                    st.generated, (System.currentTimeMillis() - tGen - st.promptMs.toLong()) / 1000f)
             val text = PromptBuilder.stripNarration(PromptBuilder.clean(sb.toString(), p.name), p.name)
             val verdict = if (text.isBlank()) OutputVerdict.Fail(null, "empty") else safety.checkOutput(text)
             if (verdict is OutputVerdict.Ok) return GenerationResult(text, pr.followUps, false, prefix + text)

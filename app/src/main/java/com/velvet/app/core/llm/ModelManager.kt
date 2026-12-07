@@ -181,11 +181,45 @@ class ModelManager @Inject constructor(
         }
         val threads = if (s.threads > 0) s.threads else device.recommendedThreads()
         val ready = engine.state.value as? EngineState.Ready
-        if (ready != null && ready.modelPath == s.modelPath && ready.contextLength == ctx) return true
+        // Same model already loaded: keep it (reloading costs many seconds), unless he changed the context size.
+        if (ready != null && ready.modelPath == s.modelPath && (s.contextOverride <= 0 || ready.contextLength == ctx)) return true
         return runCatching { engine.load(LoadConfig(s.modelPath, ctx, threads)); true }.getOrDefault(false)
     }
 
     fun dismissThermalWarning() { _thermalWarning.value = false }
+
+    /**
+     * Built-in speed test: times model loading, reading a ~500-token prompt and writing 48
+     * tokens, and reports the device and the CPU code path llama.cpp picked. The report can be
+     * copied, so slow phones can be diagnosed exactly.
+     */
+    suspend fun speedTest(): String = buildString {
+        val s = settings.current()
+        val d = device
+        appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}")
+        appendLine("RAM ${"%.1f".format(d.totalRamGb)} GB · ${d.describeCpu()} · core max MHz: ${d.coreMaxMhz().joinToString(",")}")
+        val threads = if (s.threads > 0) s.threads else d.recommendedThreads()
+        appendLine("Model: ${File(s.modelPath).name} (${File(s.modelPath).length() / 1_048_576} MB) · threads $threads · thermal ${thermalName()}")
+        val t0 = System.currentTimeMillis()
+        val wasLoaded = engine.isLoaded
+        if (!ensureLoaded()) { appendLine("Model failed to load."); return@buildString }
+        appendLine("Load: ${if (wasLoaded) "already loaded" else "%.1f s".format((System.currentTimeMillis() - t0) / 1000f)} · context ${engine.contextLength}")
+        val para = "I just got home after a long day at work, the traffic was terrible and I am so tired, tell me something nice about your day. "
+        val prompt = engine.formatPrompt(listOf(ChatTurn(Role.SYSTEM, "You are a friendly woman texting."), ChatTurn(Role.USER, para.repeat(18))), true)
+        engine.resetCache()
+        val g0 = System.currentTimeMillis()
+        engine.generate(prompt, SamplingSettings(maxTokens = 48, temperature = 0.7f)).collect { }
+        val st = engine.lastStats.value
+        val readTps = if (st.promptMs > 0) (st.promptTokens - st.reusedTokens) * 1000f / st.promptMs else 0f
+        appendLine("Read ${st.promptTokens - st.reusedTokens} tokens in ${"%.1f".format(st.promptMs / 1000)} s (${"%.0f".format(readTps)} tokens/s)")
+        appendLine("Wrote ${st.generated} tokens at ${"%.1f".format(st.tokensPerSecond)} tokens/s · total ${"%.1f".format((System.currentTimeMillis() - g0) / 1000f)} s")
+        appendLine("CPU backend: " + runCatching { LlamaNative.nativeSystemInfo() }.getOrDefault("?"))
+    }.trim()
+
+    private fun thermalName(): String {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return when (pm.currentThermalStatus) { 0 -> "ok"; 1 -> "light"; 2 -> "moderate"; 3 -> "severe"; else -> "critical" }
+    }
 
     private fun isThrottling(): Boolean {
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -210,7 +244,9 @@ class ModelManager @Inject constructor(
     }
 
     override fun onTrimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL && level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+        // Only free the model when Android is about to kill the app anyway; unloading on lighter
+        // memory warnings meant reloading the whole model for the next message.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
             scope.launch { engine.unload() }
         }
     }

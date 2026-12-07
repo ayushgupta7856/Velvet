@@ -1,0 +1,78 @@
+name: Chat model shootout (ARM64)
+
+# Finds uncensored GGUF chat models on Hugging Face and times them on an ARM64 runner with the
+# app's own engine code: model load, reading a long first prompt (like the first message of a
+# chat) and writing speed. Used to pick the fastest good models for the phone.
+on:
+  workflow_dispatch:
+    inputs:
+      queries:
+        description: "Search terms (semicolon separated)"
+        default: "Qwen3-1.7B abliterated GGUF;Qwen3-4B abliterated GGUF;Qwen3-8B abliterated GGUF;gemma-3-4b-it abliterated GGUF;Llama-3.2-3B-Instruct abliterated GGUF;Qwen3.5-2B abliterated GGUF"
+      per_query:
+        description: "Repos to test per search"
+        default: "1"
+      threads:
+        default: "4"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+    steps:
+      - id: p
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse
+          picks = []
+          for q in "${{ inputs.queries }}".split(";"):
+              q = q.strip()
+              if not q: continue
+              url = "https://huggingface.co/api/models?" + urllib.parse.urlencode({"search": q.replace(" GGUF", ""), "filter": "gguf", "sort": "downloads", "limit": 15})
+              repos = json.load(urllib.request.urlopen(url))
+              n = 0
+              for r in repos:
+                  rid = r["id"]
+                  try:
+                      files = [s["rfilename"] for s in json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{rid}"))["siblings"]]
+                  except Exception as e:
+                      continue
+                  q4 = [f for f in files if f.lower().endswith(".gguf") and "q4_k_m" in f.lower() and "mmproj" not in f.lower()]
+                  print(q, "->", rid, q4[:2])
+                  if q4:
+                      picks.append({"name": rid.split("/")[-1][:60], "repo": rid, "file": q4[0]})
+                      n += 1
+                  if n >= int("${{ inputs.per_query }}"): break
+          print(json.dumps(picks, indent=1))
+          open(os.environ["GITHUB_OUTPUT"], "a").write("matrix=" + json.dumps({"include": picks}) + "\n")
+          PY
+
+  bench:
+    needs: plan
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build benchmark (app engine code + pinned llama.cpp)
+        run: |
+          sudo apt-get install -y ninja-build > /dev/null
+          TAG=$(grep -oE 'llamaCppTag = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          curl -sL https://github.com/ggml-org/llama.cpp/archive/refs/tags/$TAG.tar.gz | tar xz -C $RUNNER_TEMP
+          cmake -S tools/bench -B $RUNNER_TEMP/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_SRC_DIR=$RUNNER_TEMP/llama.cpp-$TAG -DGGML_NATIVE=ON
+          cmake --build $RUNNER_TEMP/b -j4 --target bench
+      - name: Download
+        run: |
+          curl -sfL -o $RUNNER_TEMP/model.gguf "https://huggingface.co/${{ matrix.repo }}/resolve/main/${{ matrix.file }}"
+          ls -la $RUNNER_TEMP/model.gguf
+          sha256sum $RUNNER_TEMP/model.gguf
+      - name: Run chat (long first prompt like the app)
+        run: |
+          python3 tools/bench/make_script.py app/src/main/assets/characters/emily.json --long > script.txt
+          $RUNNER_TEMP/b/bench $RUNNER_TEMP/model.gguf 4096 ${{ inputs.threads }} script.txt 120 2>/dev/null | tee result.txt
+          echo "### ${{ matrix.repo }} / ${{ matrix.file }}" >> $GITHUB_STEP_SUMMARY
+          grep -E "TURN|load:|system prompt" result.txt | cut -c1-220 >> $GITHUB_STEP_SUMMARY
+          grep -A2 "TURN" result.txt | head -40

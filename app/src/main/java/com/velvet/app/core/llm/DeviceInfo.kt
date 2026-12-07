@@ -57,6 +57,10 @@ data class DeviceInfo(
         return (cpuCores / 2).coerceIn(2, 6)
     }
 
+    fun coreMaxMhz(): List<Long> = (0 until cpuCores).mapNotNull { i ->
+        runCatching { File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toLong() / 1000 }.getOrNull()
+    }
+
     fun describeCpu(): String {
         val tags = listOfNotNull(
             "NEON".takeIf { "asimd" in cpuFeatures },

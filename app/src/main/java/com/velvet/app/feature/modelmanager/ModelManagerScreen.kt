@@ -34,7 +34,9 @@ class ModelManagerViewModel @Inject constructor(
     val manager: ModelManager,
     private val settingsRepo: SettingsRepository,
     engine: LlmEngine,
+    generator: com.velvet.app.core.llm.ReplyGenerator,
 ) : ViewModel() {
+    val timing = generator.lastTiming
     val settings = settingsRepo.settings
     val stats = engine.lastStats
     val device = manager.device
@@ -44,6 +46,12 @@ class ModelManagerViewModel @Inject constructor(
     val imageSpec: ModelSpec? = manager.catalog.image
     var importing by mutableStateOf<String?>(null)
         private set
+    var speedReport by mutableStateOf<String?>(null)
+        private set
+    fun runSpeedTest() = viewModelScope.launch {
+        speedReport = "Testing… (up to a few minutes on a slow phone)"
+        speedReport = runCatching { manager.speedTest() }.getOrElse { "Speed test failed: ${it.message}" }
+    }
 
     fun progress(spec: ModelSpec): Flow<DownloadProgress?> = manager.progress(spec)
     fun installed(spec: ModelSpec) = manager.isInstalled(spec)
@@ -132,6 +140,17 @@ fun ModelManagerContent(compact: Boolean, vm: ModelManagerViewModel = hiltViewMo
             else "Send a message to see speed stats.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val timing by vm.timing.collectAsState()
+        if (timing.isNotBlank()) Text(timing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        Row {
+            OutlinedButton(onClick = { vm.runSpeedTest() }) { Text("Run speed test") }
+            Spacer(Modifier.width(8.dp))
+            vm.speedReport?.let { r ->
+                TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(r)) }) { Text("Copy report") }
+            }
+        }
+        vm.speedReport?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(16.dp))
         Text("Advanced", fontWeight = FontWeight.SemiBold)
         var url by remember(settings.customModelUrl) { mutableStateOf(settings.customModelUrl) }
