@@ -29,6 +29,7 @@ object LlamaNative {
     external fun nativeClearCache(handle: Long)
     external fun nativeGenerate(
         handle: Long,
+        stable: ByteArray,
         prompt: ByteArray,
         temperature: Float,
         topP: Float,
@@ -39,5 +40,7 @@ object LlamaNative {
         callback: TokenCallback,
     ): Int
     external fun nativeStats(handle: Long): FloatArray
+    external fun nativeSaveCheckpoint(handle: Long, path: String): Boolean
+    external fun nativeLoadCheckpoint(handle: Long, path: String): Boolean
     external fun nativeEmbed(handle: Long, text: ByteArray): FloatArray
 }

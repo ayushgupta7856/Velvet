@@ -101,7 +101,7 @@ class VoiceEngine @Inject constructor(
                     lexicon = lexicons,
                     lang = lang,
                 ),
-                numThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4),
+                numThreads = if (Runtime.getRuntime().availableProcessors() >= 8) 4 else 2,
             ),
             maxNumSentences = 1,
             silenceScale = 0.2f,
@@ -114,7 +114,7 @@ class VoiceEngine @Inject constructor(
         withContext(dispatcher) {
             val devanagari = text.any { it in 'ऀ'..'ॿ' }
             val tts = if (devanagari) (hindi ?: create("hi").also { hindi = it }) else (english ?: create("en-us").also { english = it })
-            val sid = if (devanagari) speakerId(p.hindiVoice.ifBlank { "hf_alpha" }) else speakerId(p.voice)
+            val sid = if (devanagari) speakerId(p.hindiVoice.ifBlank { "hf_alpha" }) else speakerId(bestVoice(p.voice))
             val rate = tts.sampleRate()
             val out = ArrayList<FloatArray>()
             val phrases = phrases(spokenText(text, style))
@@ -155,6 +155,8 @@ class VoiceEngine @Inject constructor(
             val a = m.groupValues[1].lowercase()
             sounds.entries.firstOrNull { a.contains(it.key) }?.value ?: " "
         }
+        // Never read out narration ("she leans closer and whispers…"): only the words she says.
+        t = com.velvet.app.core.llm.PromptBuilder.stripNarration(t, "")
         t = t.replace(Regex("[\\p{So}\\p{Cn}\\uFE0F\\u200D]"), "") // emoji
         t = t.replace(Regex("(?i)\\blol\\b"), "haha").replace(Regex("(?i)\\bomg\\b"), "oh my god")
         t = t.replace(Regex("(?i)\\bu\\b"), "you").replace(Regex("(?i)\\bur\\b"), "your")
@@ -228,6 +230,16 @@ class VoiceEngine @Inject constructor(
             "bf_lily,bm_daniel,bm_fable,bm_george,bm_lewis,ef_dora,em_alex,ff_siwis,hf_alpha,hf_beta,hm_omega,hm_psi,if_sara," +
             "im_nicola,jf_alpha,jf_gongitsune,jf_nezumi,jf_tebukuro,jm_kumo,pf_dora,pm_alex,pm_santa,zf_xiaobei,zf_xiaoni," +
             "zf_xiaoxiao,zf_xiaoyi,zm_yunjian,zm_yunxi,zm_yunxia,zm_yunyang,em_santa").split(",")
+
+        /**
+         * Kokoro's voices differ a lot in quality: the low-graded ones sound robotic. Characters
+         * that were given one of those speak with the closest natural-sounding voice instead.
+         */
+        private val upgrade = mapOf(
+            "af_river" to "af_sarah", "af_jessica" to "af_nicole", "af_sky" to "af_aoede", "af_nova" to "af_bella",
+            "af_alloy" to "af_heart", "bf_alice" to "bf_emma", "bf_lily" to "af_kore", "bf_isabella" to "bf_emma",
+        )
+        fun bestVoice(name: String): String = upgrade[name] ?: name
 
         val FEMALE_VOICES = SPEAKERS.filter { it[1] == 'f' && it[0] in "abh" }
 

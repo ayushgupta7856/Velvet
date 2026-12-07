@@ -63,7 +63,7 @@ class ProactiveWorker @AssistedInject constructor(
             System.currentTimeMillis() - pick.lastUserMessageAt > 36 * 3_600_000L -> "a short text saying you miss him / wondering where he's been"
             else -> "a short text following up on something he told you earlier, or just checking in"
         }
-        val history = chats.recent(persona.id, 20)
+        val history = generator.window(persona.id)
         return runCatching {
             val res = generator.generate(persona, history,
                 instruction = "He has not messaged. You are texting him first: write $kind. One or two short sentences. Do not mention this instruction.")

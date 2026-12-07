@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -53,6 +52,7 @@ class GroupChatViewModel @Inject constructor(
     private val engine: LlmEngine,
     private val safety: SafetyGate,
     private val controller: com.velvet.app.core.chat.ChatController,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
     val id: String = checkNotNull(handle["id"])
     var group by mutableStateOf<GroupEntity?>(null)
@@ -81,39 +81,56 @@ class GroupChatViewModel @Inject constructor(
 
     fun persona(id: String?) = members.firstOrNull { it.id == id }
 
-    /** Who answers: anyone named in the message, otherwise one or two at random. */
+    /** Who answers him first: anyone named in the message, otherwise most of the group. */
     private fun responders(msg: String): List<Persona> {
         val named = members.filter { msg.contains(it.name.substringBefore(' '), ignoreCase = true) }
         if (named.isNotEmpty()) return named
         val shuffled = members.shuffled()
-        return if (shuffled.size > 1 && Random.nextFloat() < 0.55f) shuffled.take(2) else shuffled.take(1)
+        return if (shuffled.size >= 3 && Random.nextFloat() < 0.5f) shuffled else shuffled.take(minOf(2, shuffled.size))
     }
 
     fun send(text: String) {
         val msg = text.trim()
         if (msg.isEmpty() || busy || members.isEmpty()) return
-        // Runs in the app-wide scope: replies finish even if he leaves the group.
+        // Runs in the app-wide scope (kept alive by a foreground service): replies finish even
+        // if he leaves the group or closes the app.
         job = controller.scope.launch {
-            chats.addUser(id, msg)
-            val v = safety.checkInput(msg, members.first(), null)
-            if (v !is InputVerdict.Allow) {
-                val reply = if (v is InputVerdict.Crisis) v.reply else (v as InputVerdict.Deflect).reply
-                chats.addGroupReply(id, members.first().id, reply)
-                return@launch
-            }
+            controller.beginWork()
             try {
+                chats.addUser(id, msg)
+                val v = safety.checkInput(msg, members.first(), null)
+                if (v !is InputVerdict.Allow) {
+                    val reply = if (v is InputVerdict.Crisis) v.reply else (v as InputVerdict.Deflect).reply
+                    chats.addGroupReply(id, members.first().id, reply)
+                    return@launch
+                }
+                val him = "him"
+                var lastSpeaker: Persona? = null
+                var count = 0
                 for (p in responders(msg)) {
                     typingId = p.id
-                    val history = chats.recent(id, 40)
-                    val reply = generator.generateGroup(p, members, history)
-                    if (reply.isNotBlank()) chats.addGroupReply(id, p.id, reply)
-                    delay(400)
+                    val reply = generator.generateGroup(id, p, members, generator.window(id), reactTo = him)
+                    if (reply.isNotBlank()) { chats.addGroupReply(id, p.id, reply); lastSpeaker = p; count++ }
                 }
+                // The girls also talk to each other: sometimes one reacts to what another just said.
+                while (members.size > 1 && count < 4 && lastSpeaker != null && Random.nextFloat() < 0.45f) {
+                    val other = members.filter { it.id != lastSpeaker!!.id }.random()
+                    typingId = other.id
+                    delay(600)
+                    val reply = generator.generateGroup(id, other, members, generator.window(id), reactTo = lastSpeaker!!.name.substringBefore(' '))
+                    if (reply.isBlank()) break
+                    chats.addGroupReply(id, other.id, reply)
+                    lastSpeaker = other
+                    count++
+                }
+                // What was said here goes into each girl's own memory.
+                com.velvet.app.core.memory.MemoryWorker.schedule(appContext, id, immediate = false)
             } catch (e: LlmException) {
                 error = e.message
             } finally {
                 typingId = null
                 streaming = null
+                controller.endWork()
             }
         }
     }

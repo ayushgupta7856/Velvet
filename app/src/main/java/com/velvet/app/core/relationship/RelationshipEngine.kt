@@ -18,7 +18,9 @@ class RelationshipEngine @Inject constructor() {
     private val negative = Regex("\\b(hate|shut up|stupid|boring|annoying|ugly|leave me|go away|whatever|idiot)\\b", RegexOption.IGNORE_CASE)
     private val flirty = Regex("(😘|😏|😉|🔥|❤️|😍|\\bkiss|\\bhot\\b|\\bsexy\\b|\\bcuddle)", RegexOption.IGNORE_CASE)
 
-    fun availability(p: Persona, now: LocalDateTime = LocalDateTime.now()): Availability {
+    /** [lastActiveAt]: when he last texted her. While they're chatting she is simply online. */
+    fun availability(p: Persona, now: LocalDateTime = LocalDateTime.now(), lastActiveAt: Long = 0L): Availability {
+        if (lastActiveAt > 0 && System.currentTimeMillis() - lastActiveAt < 20 * 60_000L) return Availability.ONLINE
         val h = now.hour
         val s = p.schedule
         val sleep = s.sleep % 24
@@ -75,9 +77,9 @@ class RelationshipEngine @Inject constructor() {
 
     fun promptBlock(p: Persona, state: ConversationStateEntity, now: LocalDateTime = LocalDateTime.now()): String {
         val time = now.format(DateTimeFormatter.ofPattern("EEEE h:mm a"))
-        val avail = when (availability(p, now)) {
-            Availability.SLEEPING -> "You were asleep / about to sleep, so you're drowsy."
-            Availability.AT_WORK -> "You're at work right now (${p.occupation}), texting on a break."
+        val avail = when (availability(p, now, state.lastUserMessageAt)) {
+            Availability.SLEEPING -> "It's late and you're in bed, a little sleepy, but you still text him back."
+            Availability.AT_WORK -> "You're at work right now (${p.occupation}), texting him on a break."
             Availability.BUSY -> "You're a bit busy."
             Availability.ONLINE -> "You're free right now."
         }

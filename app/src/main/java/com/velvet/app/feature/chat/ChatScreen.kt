@@ -439,9 +439,5 @@ private fun ImageBubble(m: MessageEntity, accent: Color) {
         } else Text("Picture unavailable", Modifier.padding(12.dp))
         if (m.text.isNotBlank()) Text(m.text, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
     }
-    if (full && bmp != null) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { full = false }) {
-            Image(bmp, m.text, Modifier.fillMaxWidth().clickable { full = false }, contentScale = ContentScale.Fit)
-        }
-    }
+    if (full && bmp != null) com.velvet.app.ui.ImageViewer(bmp, m.text) { full = false }
 }

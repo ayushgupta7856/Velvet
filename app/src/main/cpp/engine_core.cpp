@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <random>
 
@@ -86,6 +87,7 @@ void Engine::unload() {
     if (model_) llama_model_free(model_);
     batch_ = nullptr; ctx_ = nullptr; model_ = nullptr; vocab_ = nullptr;
     cached_.clear();
+    drop_checkpoint();
 }
 
 int Engine::context_size() const { return ctx_ ? (int) llama_n_ctx(ctx_) : 0; }
@@ -138,16 +140,16 @@ std::string Engine::apply_template(const std::vector<std::pair<std::string, std:
     return out;
 }
 
-int Engine::decode_range(const std::vector<llama_token> &tokens, size_t from, bool want_last_logits) {
-    for (size_t start = from; start < tokens.size(); start += kBatchSize) {
-        size_t end = std::min(tokens.size(), start + kBatchSize);
+int Engine::decode_range(const std::vector<llama_token> &tokens, size_t from, size_t to, bool want_last_logits) {
+    for (size_t start = from; start < to; start += kBatchSize) {
+        size_t end = std::min(to, start + kBatchSize);
         llama_batch_ext_clear(batch_);
         for (size_t i = start; i < end; ++i) {
             int idx = llama_batch_ext_add_token(batch_, 0, tokens[i]);
             if (idx < 0) return -100 + idx;
             llama_pos pos = (llama_pos) i;
             llama_batch_ext_set_pos(batch_, idx, &pos);
-            if (want_last_logits && i == tokens.size() - 1) llama_batch_ext_set_output_logits(batch_, idx, true);
+            if (want_last_logits && i == to - 1) llama_batch_ext_set_output_logits(batch_, idx, true);
         }
         int rc = llama_process(ctx_, LLAMA_PROCESS_TYPE_DECODE, batch_);
         if (rc != 0) return rc;
@@ -160,14 +162,60 @@ void Engine::clear_cache() {
     if (!ctx_) return;
     llama_memory_clear(llama_get_memory(ctx_), true);
     cached_.clear();
+    drop_checkpoint();
 }
 
-int Engine::generate(const std::string &prompt, const SamplingParams &sp,
+void Engine::snapshot(const std::vector<llama_token> &tokens, size_t n) {
+    const size_t size = llama_state_seq_get_size(ctx_, 0);
+    if (size == 0) return;
+    ckpt_data_.resize(size);
+    if (llama_state_seq_get_data(ctx_, ckpt_data_.data(), size, 0) == 0) { drop_checkpoint(); return; }
+    ckpt_tokens_.assign(tokens.begin(), tokens.begin() + (long) n);
+}
+
+bool Engine::save_checkpoint(const std::string &path) const {
+    if (ckpt_tokens_.empty() || ckpt_data_.empty()) return false;
+    FILE *f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const uint32_t magic = 0x56434b31;  // "VCK1"
+    const uint64_t nt = ckpt_tokens_.size(), nd = ckpt_data_.size();
+    bool ok = std::fwrite(&magic, 4, 1, f) == 1 && std::fwrite(&nt, 8, 1, f) == 1 &&
+              std::fwrite(ckpt_tokens_.data(), sizeof(llama_token), nt, f) == nt &&
+              std::fwrite(&nd, 8, 1, f) == 1 && std::fwrite(ckpt_data_.data(), 1, nd, f) == nd;
+    std::fclose(f);
+    if (!ok) std::remove(path.c_str());
+    return ok;
+}
+
+bool Engine::load_checkpoint(const std::string &path) {
+    drop_checkpoint();
+    FILE *f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    uint32_t magic = 0; uint64_t nt = 0, nd = 0;
+    bool ok = std::fread(&magic, 4, 1, f) == 1 && magic == 0x56434b31 && std::fread(&nt, 8, 1, f) == 1 && nt < (1u << 20);
+    if (ok) { ckpt_tokens_.resize(nt); ok = std::fread(ckpt_tokens_.data(), sizeof(llama_token), nt, f) == nt; }
+    if (ok) ok = std::fread(&nd, 8, 1, f) == 1 && nd < (4ull << 30);
+    if (ok) { ckpt_data_.resize(nd); ok = std::fread(ckpt_data_.data(), 1, nd, f) == nd; }
+    std::fclose(f);
+    if (!ok) drop_checkpoint();
+    return ok;
+}
+
+int Engine::generate(const std::string &stable, const std::string &tail, const SamplingParams &sp,
                      const std::function<bool(const std::string &)> &on_text) {
     if (!ctx_ || embedding_) return -1;
     stop_.store(false);
     stats_ = Stats();
-    std::vector<llama_token> tokens = tokenize(prompt, true);
+    std::vector<llama_token> tokens;
+    size_t n_stable = 0;
+    if (stable.empty()) {
+        tokens = tokenize(tail, true);
+    } else {
+        tokens = tokenize(stable, true);
+        n_stable = tokens.size();
+        std::vector<llama_token> t2 = tokenize(tail, false);
+        tokens.insert(tokens.end(), t2.begin(), t2.end());
+    }
     if (tokens.empty()) return -2;
     const int n_ctx = (int) llama_n_ctx(ctx_);
     if ((int) tokens.size() + sp.max_tokens > n_ctx) return -3;
@@ -178,10 +226,22 @@ int Engine::generate(const std::string &prompt, const SamplingParams &sp,
     if (n_common == tokens.size()) --n_common;  // re-evaluate the last token to get logits
     llama_memory_t mem = llama_get_memory(ctx_);
     if (n_common < cached_.size()) {
-        // Transformers can drop the tail; recurrent/hybrid models (e.g. Qwen3.5) cannot,
-        // which is why the app keeps prompts append-only.
+        // Transformers can drop the tail; recurrent/hybrid models (e.g. Qwen3.5) cannot.
         if (!llama_memory_seq_rm(mem, 0, (llama_pos) n_common, -1)) {
             llama_memory_clear(mem, true);
+            n_common = 0;
+        }
+    }
+    // ---- a checkpoint that covers more of this prompt beats re-reading ----
+    const size_t nk = ckpt_tokens_.size();
+    if (nk > n_common && nk < tokens.size() && std::equal(ckpt_tokens_.begin(), ckpt_tokens_.end(), tokens.begin())) {
+        llama_memory_clear(mem, true);
+        if (llama_state_seq_set_data(ctx_, ckpt_data_.data(), ckpt_data_.size(), 0) > 0) {
+            n_common = nk;
+            stats_.from_checkpoint = true;
+        } else {
+            llama_memory_clear(mem, true);
+            drop_checkpoint();
             n_common = 0;
         }
     }
@@ -190,7 +250,15 @@ int Engine::generate(const std::string &prompt, const SamplingParams &sp,
     stats_.prompt_tokens = (int) tokens.size();
 
     auto t0 = std::chrono::steady_clock::now();
-    int rc = decode_range(tokens, n_common, true);
+    int rc = 0;
+    if (n_stable > n_common) {
+        rc = decode_range(tokens, n_common, n_stable, false);
+        if (rc == 0) { n_common = n_stable; snapshot(tokens, n_stable); }
+    } else if (n_stable > 0 && n_stable == n_common &&
+               !(nk == n_stable && std::equal(ckpt_tokens_.begin(), ckpt_tokens_.end(), tokens.begin()))) {
+        snapshot(tokens, n_stable);
+    }
+    if (rc == 0) rc = decode_range(tokens, n_common, tokens.size(), true);
     if (rc != 0) {
         llama_memory_clear(mem, true);
         cached_.clear();

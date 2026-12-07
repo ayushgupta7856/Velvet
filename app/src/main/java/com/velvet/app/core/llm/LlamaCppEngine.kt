@@ -61,6 +61,7 @@ class LlamaCppEngine @Inject constructor(
                 LlamaNative.nativeFree(handle)
                 handle = 0L
             }
+            ckptKey = null
             val h = LlamaNative.nativeLoad(config.path, config.contextLength, config.threads, false)
             if (h == 0L) {
                 _state.value = EngineState.Failed("Could not load the model (file damaged or not enough memory)")
@@ -77,10 +78,12 @@ class LlamaCppEngine @Inject constructor(
     override suspend fun unload(): Unit = mutex.withLock {
         withContext(dispatcher) {
             if (handle != 0L) {
+                ckptKey?.let { runCatching { LlamaNative.nativeSaveCheckpoint(handle, ckptFile(it).absolutePath) } }
                 LlamaNative.nativeFree(handle)
                 handle = 0L
                 loadedPath = null
             }
+            ckptKey = null
             _state.value = EngineState.Unloaded
         }
     }
@@ -103,11 +106,27 @@ class LlamaCppEngine @Inject constructor(
         if (handle == 0L) "" else String(LlamaNative.nativeAssistantPrefix(handle), Charsets.UTF_8)
     }
 
-    override fun generate(prompt: String, sampling: SamplingSettings): Flow<String> = callbackFlow {
+    /** Chat whose checkpoint is currently in the engine's memory. */
+    private var ckptKey: String? = null
+
+    private fun ckptFile(key: String): File {
+        val model = File(loadedPath ?: "m").nameWithoutExtension.take(40)
+        val dir = File(context.filesDir, "chatstate").apply { mkdirs() }
+        return File(dir, "${model}_${key.replace(Regex("[^A-Za-z0-9_-]"), "_")}.bin")
+    }
+
+    override fun generate(prompt: String, sampling: SamplingSettings, stable: String, chatKey: String?): Flow<String> = callbackFlow {
         val h = requireHandle()
         var cancelled = false
+        if (chatKey != null && stable.isNotEmpty() && chatKey != ckptKey) {
+            // Switching chats: park the current chat's state on disk, bring the other one back
+            // (a missing file just means that chat is read in full once).
+            ckptKey?.let { runCatching { LlamaNative.nativeSaveCheckpoint(h, ckptFile(it).absolutePath) } }
+            LlamaNative.nativeLoadCheckpoint(h, ckptFile(chatKey).absolutePath)
+            ckptKey = chatKey
+        }
         val rc = LlamaNative.nativeGenerate(
-            h, prompt.toByteArray(),
+            h, (if (chatKey != null) stable else "").toByteArray(), prompt.toByteArray(),
             sampling.temperature, sampling.topP, sampling.minP,
             sampling.repeatPenalty, sampling.repeatLastN, sampling.maxTokens,
         ) { bytes ->
@@ -117,7 +136,8 @@ class LlamaCppEngine @Inject constructor(
             !cancelled
         }
         val s = LlamaNative.nativeStats(h)
-        _stats.value = GenerationStats(s[0], s[1], s[2].toInt(), s[3].toInt(), s[4].toInt(), s.getOrElse(5) { 0f }, s.getOrElse(6) { 0f }.toInt())
+        _stats.value = GenerationStats(s[0], s[1], s[2].toInt(), s[3].toInt(), s[4].toInt(), s.getOrElse(5) { 0f }, s.getOrElse(6) { 0f }.toInt(), s.getOrElse(7) { 0f } > 0f)
+
         when {
             rc == -3 -> close(LlmException("Prompt too long for the context window"))
             rc < 0 -> close(LlmException("Generation failed ($rc)"))
@@ -133,6 +153,8 @@ class LlamaCppEngine @Inject constructor(
 
     override suspend fun resetCache(): Unit = withContext(dispatcher) {
         if (handle != 0L) LlamaNative.nativeClearCache(handle)
+        ckptKey?.let { ckptFile(it).delete() }
+        ckptKey = null
     }
 
     private fun requireHandle(): Long {

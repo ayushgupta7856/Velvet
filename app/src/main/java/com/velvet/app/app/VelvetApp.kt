@@ -15,6 +15,7 @@ class VelvetApp : Application(), Configuration.Provider {
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var modelManager: ModelManager
     @Inject lateinit var appLock: AppLock
+    @Inject lateinit var chatController: com.velvet.app.core.chat.ChatController
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -25,5 +26,7 @@ class VelvetApp : Application(), Configuration.Provider {
         modelManager.init()
         appLock.init()
         ProactiveWorker.schedule(this)
+        // Finish replies that were interrupted when the app was closed.
+        chatController.resumePending()
     }
 }

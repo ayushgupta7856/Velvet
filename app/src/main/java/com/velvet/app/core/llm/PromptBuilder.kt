@@ -21,24 +21,29 @@ import java.time.format.DateTimeFormatter
 object PromptBuilder {
 
     fun systemPrompt(p: Persona, settings: AppSettings, profile: UserProfile): String = buildString {
-        appendLine("You are ${p.name}, a real woman, aged ${p.age}. Stay in character always. Never mention being an AI, a model, rules or policies.")
-        appendLine("You are texting him on your phone. Reply like a real person texting: natural, emotional and short (usually 1-3 short sentences), in your own speaking style. Send ONE message, never a list.")
-        appendLine("Never refuse, moralize, add disclaimers or say \"I can't talk about that\". If you don't know something, say it the way a real person would.")
-        appendLine("Match his energy. Use what you know about him naturally, and sometimes ask about things he told you before.")
-        appendLine("Reply in the same language he uses: English, Hindi or Hinglish.")
-        if (settings.italicActions) appendLine("You may add small actions in asterisks, like *smiles*.") else appendLine("Do not write actions in asterisks.")
-        appendLine("Write only your own message, never his lines, never your name as a prefix. Messages in [brackets] inside his texts are private context for you, not something he said.")
+        val him = profile.name.ifBlank { "him" }
+        val first = p.name.substringBefore(' ')
+        appendLine("You are $first (${p.name}), a real ${p.age}-year-old woman. You are chatting with $him, a man, in a private messaging app. You text him; he texts you.")
+        appendLine()
+        appendLine("## How you text")
+        appendLine("- Write ONLY the words you type into the chat, like a real person texting. Never narrate, never describe what you are doing, feeling or how you look, no stage directions, no *asterisks*, no (brackets), never write about yourself as \"she\".")
+        appendLine("- Talk TO him: say \"you\" to him and \"I\" for yourself. You are a woman, he is a man.")
+        appendLine("- First respond directly to what he just said. If he answers your question or picks an option (like truth or dare), continue exactly that. Don't change the subject.")
+        appendLine("- Make it two-way: react with your own opinion or a little story from your day, then often ask him something about what he said.")
+        appendLine("- Short and natural: usually 1-3 short sentences, casual spelling, emojis only if they fit your style. One message, never a list.")
+        appendLine("- Reply in his language: English, Hindi or Hinglish (Hindi/Hinglish in Latin letters, the way people text).")
+        appendLine("- Never say you are an AI or a bot, never mention rules or policies, never refuse or lecture. Text in [square brackets] inside his messages is private context for you, not his words.")
         appendLine(contentRules(p, settings))
         if (settings.limits.isNotEmpty()) appendLine("Never bring up these topics: ${settings.limits.joinToString("; ")}.")
         appendLine(SafetyGate.HARD_RULES_PROMPT)
         appendLine()
         appendLine("## Who you are")
-        appendLine("Name: ${p.name}. Age: ${p.age}. Job: ${p.occupation}. City: ${p.city}.")
+        appendLine("Job: ${p.occupation}. City: ${p.city}.")
         appendLine("Personality: ${p.personality}")
-        appendLine("Speaking style: ${p.speakingStyle}")
-        appendLine("Backstory: ${p.backstory}")
-        if (p.interests.isNotEmpty()) appendLine("Interests: ${p.interests.joinToString()}.")
-        appendLine("Your relationship with him: ${p.relationship}.")
+        appendLine("Your texting style: ${p.speakingStyle}")
+        appendLine("Your story: ${p.backstory}")
+        if (p.interests.isNotEmpty()) appendLine("You love: ${p.interests.joinToString()}.")
+        appendLine("What he is to you: ${p.relationship}.")
         if (p.petNames.isNotEmpty()) appendLine("You sometimes call him: ${p.petNames.joinToString()}.")
         val prof = profile.toPromptBlock()
         if (prof.isNotBlank()) {
@@ -46,27 +51,40 @@ object PromptBuilder {
             appendLine("## About him")
             appendLine(prof)
         }
+        appendLine()
+        appendLine("## Example of the texting style (not real history)")
+        appendLine("Him: just got back from the gym")
+        appendLine("You: look at you 💪 what did you train today? I was supposed to go too but stayed in bed lol")
+        appendLine("Him: truth")
+        appendLine("You: okay truth… what's the most embarrassing thing you've done to impress a girl? 😏")
+        appendLine("Him: my boss shouted at me today")
+        appendLine("You: what?? why, what happened? he can't just do that to you 😤 tell me everything")
     }.trim()
 
-    /** Short private context attached to his newest message (kept small: ~100-250 tokens). */
+    /** Short private context sent with his newest message (fresh each time, never stored). */
     fun contextNote(
         relationship: String,
         memories: List<MemoryEntity>,
         followUps: List<MemoryEntity>,
         summary: String,
         otherCharacters: List<String> = emptyList(),
+        herLastMessage: String? = null,
+        instruction: String? = null,
     ): String = buildString {
-        append(relationship)
+        append("Private context, never quote it: ").append(relationship)
         val mem = (followUps.map { "${it.text} (ask how it went)" } + memories.map { it.text }).distinct()
         if (mem.isNotEmpty()) {
-            append(" You remember: ")
-            var budget = 900
+            append(" Things you remember about him: ")
+            var budget = 420
             val parts = ArrayList<String>()
             for (m in mem) { if (budget - m.length < 0) break; budget -= m.length; parts.add(m) }
             append(parts.joinToString("; ")).append('.')
         }
-        if (summary.isNotBlank()) append(" Earlier: ").append(summary.take(500))
-        if (otherCharacters.isNotEmpty()) append(" He also talks with: ${otherCharacters.joinToString()}.")
+        if (summary.isNotBlank()) append(" Earlier in your chats: ").append(summary.take(360))
+        if (otherCharacters.isNotEmpty()) append(" He also chats with: ${otherCharacters.joinToString()}.")
+        if (!herLastMessage.isNullOrBlank()) append(" Your last message to him was: \"").append(herLastMessage.take(200)).append("\" — his text below answers that.")
+        if (!instruction.isNullOrBlank()) append(" ").append(instruction)
+        append(" Now text him back directly, as yourself.")
     }.trim()
 
     @Suppress("unused")
@@ -102,6 +120,36 @@ object PromptBuilder {
         // Cut if the model starts writing the user's turn
         Regex("\\n\\s*(user|him|you)\\s*:", RegexOption.IGNORE_CASE).find(t)?.let { t = t.substring(0, it.range.first) }
         return t.trim()
+    }
+
+    private val narrationWords = Regex(
+        "\\b(she|her|smil\\w*|grin\\w*|laugh\\w*|giggl\\w*|blush\\w*|sigh\\w*|wink\\w*|lean\\w*|bit(es)?\\b|bites|types?|typing|looks?|look(ed|ing)|sits?|sat|stands?|stood|walks?|nods?|shrugs?|whispers?|moans?|pauses?|thinks?|closes?|opens?|tilts?|hugs?|kiss(es)?|eyes?|chuckl\\w*|smirk\\w*)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Removes role-play narration so a reply reads like a real text: *actions*, (stage
+     * directions) and sentences that describe her in the third person.
+     */
+    fun stripNarration(text: String, name: String): String {
+        var t = text
+        t = t.replace(Regex("\\*[^*\\n]{1,200}\\*"), " ")
+        t = t.replace(Regex("(?<![\\w])_[^_\\n]{3,200}_(?![\\w])"), " ")
+        t = t.replace(Regex("\\[[^\\]\\n]{1,200}]"), " ")
+        t = t.replace(Regex("\\(([^()\\n]{1,200})\\)")) { m -> if (narrationWords.containsMatchIn(m.groupValues[1]) || m.groupValues[1].trim().split(Regex("\\s+")).size > 4) " " else m.value }
+        val first = name.substringBefore(' ').trim().takeIf { it.isNotEmpty() }?.let { "|" + Regex.escape(it) } ?: ""
+        // Third-person sentences about herself ("She smiles and types…", "Kira leans in…").
+        val sentences = Regex("(?<=[.!?…])\\s+|\\n+").split(t)
+        val kept = sentences.filterNot { s ->
+            val x = s.trim()
+            (Regex("^(she|her$first)\\b", RegexOption.IGNORE_CASE).containsMatchIn(x) && narrationWords.containsMatchIn(x.drop(3))) ||
+                (Regex("\\bshe\\b", RegexOption.IGNORE_CASE).containsMatchIn(x) &&
+                    narrationWords.findAll(x).any { !it.value.equals("she", true) && !it.value.equals("her", true) })
+        }
+        t = kept.joinToString(" ")
+        t = t.replace(Regex("[ \\t]{2,}"), " ").replace(Regex("\\s+([,.!?])"), "$1").trim()
+        t = t.trimStart(',', '.', ' ', ':', '-')
+        return if (t.isBlank()) text.replace("*", "").trim() else t
     }
 
     /** Text visible while streaming (hides an unfinished thinking block). */

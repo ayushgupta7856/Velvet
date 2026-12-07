@@ -3,6 +3,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <utility>
@@ -26,7 +27,8 @@ struct Stats {
     double first_token_ms = 0; // prompt processing + first sampled token
     double gen_tps = 0;        // generated tokens per second
     int prompt_tokens = 0;
-    int reused_tokens = 0;     // prompt tokens served from the KV/recurrent cache
+    int reused_tokens = 0;     // prompt tokens served from the KV/recurrent cache or a checkpoint
+    bool from_checkpoint = false;
     int generated = 0;
 };
 
@@ -49,7 +51,22 @@ public:
 
     // Streams UTF-8 chunks to on_text (return false to stop). Returns tokens generated or <0 on error:
     // -1 not loaded, -2 empty prompt, -3 prompt too long, -4 decode failure.
-    int generate(const std::string &prompt, const SamplingParams &sp, const std::function<bool(const std::string &)> &on_text);
+    // The prompt is [stable][tail]. `stable` is the part the NEXT prompt will start with too
+    // (system prompt + older history); after reading it the engine keeps a checkpoint of the
+    // model state, so the next turn only reads what came after it even if the tail changed or
+    // the model (hybrid/recurrent, e.g. Qwen3.5) cannot drop tokens from its cache.
+    // Pass stable = "" for one-off prompts: they never replace the chat checkpoint.
+    int generate(const std::string &stable, const std::string &tail, const SamplingParams &sp,
+                 const std::function<bool(const std::string &)> &on_text);
+    int generate(const std::string &prompt, const SamplingParams &sp, const std::function<bool(const std::string &)> &on_text) {
+        return generate(std::string(), prompt, sp, on_text);
+    }
+
+    // Checkpoint persistence (one file per chat), so switching chats or restarting the app
+    // does not mean re-reading a whole conversation.
+    bool save_checkpoint(const std::string &path) const;
+    bool load_checkpoint(const std::string &path);
+    void drop_checkpoint() { ckpt_tokens_.clear(); ckpt_data_.clear(); }
 
     std::vector<float> embed(const std::string &text);
     void stop() { stop_.store(true); }
@@ -60,7 +77,8 @@ public:
 private:
     std::vector<llama_token> tokenize(const std::string &text, bool add_special) const;
     std::string piece(llama_token t) const;
-    int decode_range(const std::vector<llama_token> &tokens, size_t from, bool want_last_logits);
+    int decode_range(const std::vector<llama_token> &tokens, size_t from, size_t to, bool want_last_logits);
+    void snapshot(const std::vector<llama_token> &tokens, size_t n);
 
     llama_model *model_ = nullptr;
     llama_context *ctx_ = nullptr;
@@ -69,6 +87,8 @@ private:
     bool embedding_ = false;
     bool think_template_ = false;
     std::vector<llama_token> cached_;
+    std::vector<llama_token> ckpt_tokens_;
+    std::vector<uint8_t> ckpt_data_;
     std::atomic<bool> stop_{false};
     Stats stats_;
 };

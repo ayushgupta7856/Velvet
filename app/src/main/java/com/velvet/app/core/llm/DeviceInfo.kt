@@ -41,7 +41,21 @@ data class DeviceInfo(
         else -> "lite"
     }
 
-    fun recommendedThreads(): Int = (cpuCores / 2).coerceIn(2, 6)
+    /**
+     * Threads for the chat model = the phone's fast cores. Using the slow "little" cores too
+     * makes every token wait for the slowest core, which is much slower.
+     */
+    fun recommendedThreads(): Int {
+        val freqs = (0 until cpuCores).mapNotNull { i ->
+            runCatching { File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toLong() }.getOrNull()
+        }
+        if (freqs.size == cpuCores && freqs.isNotEmpty()) {
+            val top = freqs.max()
+            val fast = freqs.count { it >= top * 0.7 }
+            return fast.coerceIn(2, 6)
+        }
+        return (cpuCores / 2).coerceIn(2, 6)
+    }
 
     fun describeCpu(): String {
         val tags = listOfNotNull(

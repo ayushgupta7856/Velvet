@@ -46,12 +46,19 @@ class MemoryWorker @AssistedInject constructor(
     private val characters: CharacterRepository,
     private val engine: LlmEngine,
     private val settings: SettingsRepository,
+    private val groups: com.velvet.app.core.data.db.GroupDao,
 ) : CoroutineWorker(context, params) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
     override suspend fun doWork(): Result {
         val cid = inputData.getString(KEY_CID) ?: return Result.failure()
+        // Never compete with a live chat for the model: wait until he has left the app.
+        val foreground = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        if (foreground) { schedule(applicationContext, cid, immediate = false); return Result.success() }
+        if (cid.startsWith("group_")) return runCatching { extractGroup(cid); Result.success() }.getOrElse { Result.failure() }
         val persona = characters.get(cid) ?: return Result.failure()
         return runCatching {
             extract(cid, persona.name)
@@ -81,6 +88,31 @@ class MemoryWorker @AssistedInject constructor(
             memories.add(cid, f.text, f.type.lowercase().takeIf { it in TYPES } ?: "fact", f.importance, follow)
         }
         chats.updateState(cid) { it.copy(lastExtractedId = recent.last().id, messagesSinceExtraction = 0) }
+    }
+
+    /** Group chats: facts about him (and the girls) go into every member's own memory. */
+    private suspend fun extractGroup(gid: String) {
+        val g = groups.get(gid) ?: return
+        val members = g.members.mapNotNull { characters.get(it) }
+        if (members.isEmpty()) return
+        val state = chats.state(gid)
+        val recent = chats.after(gid, state.lastExtractedId).takeLast(30)
+        if (recent.size < 4) return
+        val names = members.associate { it.id to it.name.substringBefore(' ') }
+        val transcript = recent.joinToString("\n") { (if (it.fromUser) "Him: " else "${names[it.speakerId] ?: "Someone"}: ") + it.text }
+        val today = LocalDate.now()
+        val system = "You extract long-term memories from a group chat between a man and ${names.values.joinToString()}. Output ONLY a JSON array. " +
+            "Each item: {\"text\": short fact (e.g. \"He told us he got promoted\", \"Riya and I planned a beach trip\"), \"type\": fact|event|preference|feeling, " +
+            "\"importance\": 1-5, \"when_\": YYYY-MM-DD for a future dated event else null}. Today is $today. Return [] if nothing worth remembering. Never include anything about minors."
+        val raw = generator.complete(system, transcript, maxTokens = 300)
+        val arr = raw.substringAfter("[", "").substringBeforeLast("]", "")
+        val facts = if (arr.isBlank()) emptyList() else
+            runCatching { json.decodeFromString(ListSerializer(ExtractedFact.serializer()), "[$arr]") }.getOrDefault(emptyList())
+        for (f in facts.take(6)) {
+            if (f.text.isBlank()) continue
+            for (m in members) memories.add(m.id, "(group chat \"${g.name}\") " + f.text, f.type.lowercase().takeIf { it in TYPES } ?: "fact", f.importance, null)
+        }
+        chats.updateState(gid) { it.copy(lastExtractedId = recent.last().id, messagesSinceExtraction = 0) }
     }
 
     /** "exam on Friday" → follow up the day after. */

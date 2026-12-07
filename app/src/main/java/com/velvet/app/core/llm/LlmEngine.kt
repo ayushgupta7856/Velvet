@@ -26,6 +26,7 @@ data class GenerationStats(
     val contextLength: Int = 0,
     val firstTokenMs: Float = 0f,
     val generated: Int = 0,
+    val fromCheckpoint: Boolean = false,
 )
 
 sealed interface EngineState {
@@ -56,8 +57,14 @@ interface LlmEngine {
     /** Text the template pre-fills for the assistant (e.g. an empty think block); "" if none. */
     suspend fun assistantPrefix(): String
 
-    /** Streams text chunks. Cancelling the collector stops generation. */
-    fun generate(prompt: String, sampling: SamplingSettings): Flow<String>
+    /**
+     * Streams text chunks. Cancelling the collector stops generation.
+     * [stable] is the start of the prompt that the next prompt of the same chat will repeat
+     * (system prompt + older history); [prompt] is the rest. With a [chatKey] the engine keeps a
+     * checkpoint after the stable part (in memory and on disk), so the next message of that chat
+     * only reads the new part. One-off prompts pass stable = "" and chatKey = null.
+     */
+    fun generate(prompt: String, sampling: SamplingSettings, stable: String = "", chatKey: String? = null): Flow<String>
     fun stop()
     suspend fun resetCache()
 }

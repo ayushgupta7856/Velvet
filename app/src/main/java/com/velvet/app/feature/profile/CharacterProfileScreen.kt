@@ -25,6 +25,7 @@ import com.velvet.app.core.relationship.RelationshipEngine
 import com.velvet.app.ui.Avatar
 import com.velvet.app.ui.rememberPortrait
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -77,19 +78,22 @@ fun CharacterProfileScreen(
         } else {
             val accent = Color(p.accent)
             val portrait = rememberPortrait(p)
+            var viewing by remember { mutableStateOf(false) }
+            if (viewing && portrait != null) com.velvet.app.ui.ImageViewer(portrait, p.name) { viewing = false }
             Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
                 if (portrait != null) {
-                    Image(portrait, p.name, Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(20.dp)),
+                    Image(portrait, p.name, Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(20.dp))
+                        .clickable { viewing = true },
                         contentScale = ContentScale.Crop)
                     Spacer(Modifier.height(16.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(p, 88.dp)
+                    Avatar(p, 88.dp, modifier = Modifier.clickable { viewing = true })
                     Spacer(Modifier.width(16.dp))
                     Column {
                         Text("${p.name}, ${p.age}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text("${p.occupation} · ${p.city}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${p.categoryEnum.label} · ${vm.relationship.availability(p).label}", color = accent)
+                        Text("${p.categoryEnum.label} · ${vm.relationship.availability(p, lastActiveAt = st?.lastUserMessageAt ?: 0L).label}", color = accent)
                     }
                 }
                 Spacer(Modifier.height(16.dp))

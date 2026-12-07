@@ -104,7 +104,8 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun availability(): Availability? = persona?.let { relationship.availability(it) }
+    private var lastActive = 0L
+    fun availability(): Availability? = persona?.let { relationship.availability(it, lastActiveAt = maxOf(lastActive, messages.value.lastOrNull { m -> m.fromUser }?.createdAt ?: 0L)) }
 
     fun send(text: String) = controller.send(id, text)
 

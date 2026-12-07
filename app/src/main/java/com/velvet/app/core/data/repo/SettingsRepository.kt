@@ -35,7 +35,7 @@ data class AppSettings(
     val hideAdultCharacters: Boolean = false,
     val limits: List<String> = emptyList(),
     // chat
-    val italicActions: Boolean = true,
+    val italicActions: Boolean = false,
     val quickReplies: Boolean = false,
     val spontaneousVoice: Boolean = true,
     val charactersKnowEachOther: Boolean = false,
@@ -128,7 +128,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             intensity = runCatching { Intensity.valueOf(p[K.intensity] ?: "EXPLICIT") }.getOrDefault(Intensity.EXPLICIT),
             hideAdultCharacters = p[K.hideAdult] ?: false,
             limits = (p[K.limits] ?: "").split("\n").map { it.trim() }.filter { it.isNotEmpty() },
-            italicActions = p[K.italics] ?: true,
+            italicActions = p[K.italics] ?: false,
             quickReplies = p[K.quickReplies] ?: false,
             spontaneousVoice = p[K.spontVoice] ?: true,
             charactersKnowEachOther = p[K.knowEachOther] ?: false,

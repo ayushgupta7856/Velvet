@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -92,6 +93,32 @@ class ChatController @Inject constructor(
     fun clearError(cid: String) = set(cid) { it.copy(error = null) }
     fun clearNotice(cid: String) = set(cid) { it.copy(notice = null) }
 
+    // ---- keep the process alive while anything is being made (see ReplyService)
+    private val active = java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun beginWork() { if (active.getAndIncrement() == 0) ReplyService.start(context) }
+    fun endWork() { if (active.decrementAndGet() <= 0) { active.set(0); ReplyService.stop(context) } }
+
+    /**
+     * After the app was closed or killed mid-reply: his last message is still unanswered,
+     * so answer it now (only fairly recent ones).
+     */
+    fun resumePending() {
+        scope.launch {
+            runCatching {
+                val now = System.currentTimeMillis()
+                for (st in chats.observeStates().first()) {
+                    val p = characters.get(st.characterId) ?: continue
+                    val last = chats.recent(p.id, 1).lastOrNull() ?: continue
+                    if (last.fromUser && now - last.createdAt < 6 * 3_600_000L) {
+                        set(p.id) { it.copy(typing = true) }
+                        queue(p.id).send(Request.Reply(last.text))
+                    }
+                }
+            }
+        }
+    }
+
     @Synchronized
     private fun queue(cid: String): Channel<Request> = queues.getOrPut(cid) {
         Channel<Request>(Channel.UNLIMITED).also { ch -> scope.launch { worker(cid, ch) } }
@@ -106,7 +133,8 @@ class ChatController @Inject constructor(
         scope.launch {
             chats.addUser(cid, msg)
             chats.saveState(relationship.onUserMessage(chats.state(cid), msg))
-            set(cid) { it.copy(quickReplies = emptyList()) }
+            // She "sees" it straight away: typing shows at once, even if the model is still busy.
+            set(cid) { it.copy(quickReplies = emptyList(), typing = true) }
             queue(cid).send(Request.Reply(msg))
         }
     }
@@ -146,6 +174,8 @@ class ChatController @Inject constructor(
 
     private suspend fun process(cid: String, req: Request) {
         val p = characters.get(cid) ?: return
+        val work = req !is Request.Prefill
+        if (work) beginWork()
         try {
             when (req) {
                 is Request.Prefill -> runCatching { generator.prefill(p) }
@@ -159,6 +189,7 @@ class ChatController @Inject constructor(
             set(cid) { it.copy(error = "Something went wrong: ${e.message}") }
         } finally {
             set(cid) { it.copy(typing = false, activity = null) }
+            if (work) endWork()
         }
     }
 
@@ -196,13 +227,13 @@ class ChatController @Inject constructor(
         val cid = p.id
         set(cid) { it.copy(typing = true, error = null) }
         val voiceNote = voiceStyle?.let {
-            "Your reply will be sent as a VOICE NOTE, so write exactly what you say out loud, like a real woman " +
-                "recording a voice message: natural, unscripted, with little hesitations (umm, mmm), pauses (...), " +
-                "breaths and small laughs where they fit. ${it.instruction} No emojis, no *actions* except sounds " +
-                "like *giggles*, *moans*, *sighs*. 1-4 sentences. If you speak Hindi or Hinglish, write it in Devanagari script."
+            "Your reply will be sent as a VOICE NOTE: write ONLY the exact words you say out loud, nothing else — " +
+                "no descriptions of what you do or feel, no *actions*, no emojis. Sound like a real woman talking: " +
+                "natural, with small fillers (umm, hmm, haha) and pauses written as \"...\" where they fit. ${it.instruction} " +
+                "1-4 sentences. If you speak Hindi or Hinglish, write it in Devanagari script."
         }
         if (voiceNote != null) set(cid) { it.copy(activity = "recording a voice note…") }
-        val history = chats.recent(cid, 60)
+        val history = generator.window(cid)
         val res = generator.generate(p, history, listOfNotNull(instruction, voiceNote).joinToString(" ").ifBlank { null })
         if (res.followUpIds.isNotEmpty()) memories.markFollowedUp(res.followUpIds)
         if (voiceStyle != null && !res.replacedBySafety) {
@@ -229,13 +260,13 @@ class ChatController @Inject constructor(
             "PHOTO: comma-separated keywords describing the photo for the camera: what you are wearing (or not wearing, if he asked and you're okay with it), " +
             "pose, facial expression, where you are, lighting, camera angle (selfie / mirror selfie / taken by a friend). " +
             "Describe only yourself, an adult woman. Do not describe your face or hair colour."
-        val res = generator.generate(p, chats.recent(cid, 40), instruction)
+        val res = generator.generate(p, generator.window(cid), instruction)
         val (caption, scene) = photos.parse(res.text, p)
         if (safety.checkInput(scene, p, null) is InputVerdict.Deflect) {
             deliver(p, safety.deflect(HardRule.MINORS, p.petNames.firstOrNull()))
             return
         }
-        chats.addReply(cid, caption, promptText = res.promptText)
+        chats.addReply(cid, caption)
         photos.send(p, caption = "", scene = scene)
     }
 
@@ -243,7 +274,7 @@ class ChatController @Inject constructor(
         val cid = p.id
         val m = chats.get(messageId) ?: return
         set(cid) { it.copy(typing = true, error = null) }
-        val history = chats.recent(cid, 60).takeWhile { it.id < m.id }
+        val history = generator.window(cid).takeWhile { it.id < m.id }
         val res = generator.generate(p, history)
         chats.addAlternate(chats.get(m.id) ?: m, res.text)
     }

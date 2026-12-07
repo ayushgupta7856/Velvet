@@ -37,57 +37,56 @@ class ReplyGenerator @Inject constructor(
     private val relationship: RelationshipEngine,
     private val safety: SafetyGate,
 ) {
+    /** A prompt split for the engine: [stable] is repeated by the next prompt of this chat, [tail] is not. */
+    data class Prompt(val stable: String, val tail: String, val followUps: List<Long>)
+
     /**
-     * Builds the chat turns. The system prompt is fixed per character; the newest user message
-     * gets a context note (time, mood, memories, summary) that is saved with it, so every later
-     * prompt starts with exactly the same text and the model only has to read the new part.
-     * [extraNote] (an instruction for this reply) is also saved with that user message when
-     * there is one; otherwise it is added as a one-off turn.
+     * Picks the messages the model sees. The window start only moves in steps of [STEP]
+     * messages, so for many turns in a row every prompt starts with exactly the same text
+     * and the engine only has to read the newest messages.
      */
-    suspend fun buildTurns(
+    suspend fun window(cid: String): List<MessageEntity> {
+        val total = chats.count(cid)
+        val start = if (total <= KEEP) 0 else ((total - KEEP) / STEP) * STEP
+        return chats.recent(cid, (total - start).coerceAtLeast(1))
+    }
+
+    /** What an assistant message looked like in the prompt (exact text she "said"). */
+    private fun assistantText(m: MessageEntity, prefix: String): String? = when {
+        m.promptText != null -> m.promptText.ifEmpty { null }
+        else -> prefix + m.text
+    }
+
+    /**
+     * Builds the prompt. Layout: [system][history up to her last message] = stable,
+     * then [private context note + his newest message(s)] = tail. The note (time, mood,
+     * memories, what she last said) is always fresh and is never saved into the history.
+     */
+    suspend fun buildPrompt(
         p: Persona,
         history: List<MessageEntity>,
         extraNote: String? = null,
         maxTokens: Int,
-        persistNotes: Boolean = true,
-    ): Pair<List<ChatTurn>, List<Long>> {
+    ): Prompt {
         val s = settingsRepo.current()
         val profile = settingsRepo.currentProfile()
         val system = PromptBuilder.systemPrompt(p, s, profile)
-        val lastUser = history.lastOrNull { it.fromUser }
-        val lastIsUser = history.lastOrNull()?.fromUser == true
-        var followIds = emptyList<Long>()
-        var lastUserPrompt: String? = null
-        if (lastUser != null && lastIsUser && lastUser.promptText == null) {
-            val state = chats.state(p.id)
-            val retrieved = memories.retrieve(p.id, lastUser.text)
-            followIds = retrieved.followUps.map { it.id }
-            val others = if (s.charactersKnowEachOther) {
-                chats.observeStates().first().filter { it.characterId != p.id && it.lastInteraction > 0 }
-                    .mapNotNull { characters.get(it.characterId)?.name }.take(6)
-            } else emptyList()
-            val note = PromptBuilder.contextNote(relationship.promptBlock(p, state), retrieved.items, retrieved.followUps, state.summary, others)
-            lastUserPrompt = "[$note]" + (extraNote?.let { "\n[Note: $it]" } ?: "") + "\n\n" + lastUser.text
-            if (persistNotes) chats.setPromptText(lastUser.id, lastUserPrompt)
-        }
+        val prefix = engine.assistantPrefix()
+        val lastHer = history.indexOfLast { !it.fromUser }
+        val older = if (lastHer >= 0) history.subList(0, lastHer + 1) else emptyList()
+        val newest = if (lastHer >= 0) history.subList(lastHer + 1, history.size) else history
+
+        // ---- stable part: system + history (her lines exactly as she said them) ----
         val turns = ArrayList<ChatTurn>()
-        for (m in history) {
-            val content = when {
-                m.id == lastUser?.id && lastUserPrompt != null -> lastUserPrompt
-                m.promptText != null -> m.promptText
-                else -> m.text
-            }
-            if (content.isEmpty()) continue
+        for (m in older) {
+            val content = if (m.fromUser) m.text else assistantText(m, prefix) ?: continue
             val role = if (m.fromUser) Role.USER else Role.ASSISTANT
-            if (turns.isNotEmpty() && turns.last().role == role) {
-                turns[turns.lastIndex] = ChatTurn(role, turns.last().content + "\n" + content)
-            } else turns.add(ChatTurn(role, content))
+            if (turns.isNotEmpty() && turns.last().role == role) turns[turns.lastIndex] = ChatTurn(role, turns.last().content + "\n" + content)
+            else turns.add(ChatTurn(role, content))
         }
-        // One-off instruction when there is no fresh user message to attach it to.
-        if (extraNote != null && lastUserPrompt == null) turns.add(ChatTurn(Role.USER, "[$extraNote]"))
-        // Fit the context window: drop the oldest turns (rare; changes the prefix once).
+        // Fit the context window (rare with the message window): drop the oldest turns.
         val ctx = engine.contextLength.takeIf { it > 0 } ?: 4096
-        var budget = ctx - maxTokens - engine.countTokens(system) - 64
+        var budget = ctx - maxTokens - engine.countTokens(system) - 450
         var keepFrom = turns.size
         while (keepFrom > 0) {
             val cost = engine.countTokens(turns[keepFrom - 1].content) + 8
@@ -96,32 +95,55 @@ class ReplyGenerator @Inject constructor(
             keepFrom--
         }
         val kept = ArrayList(turns.subList(keepFrom, turns.size))
-        if (kept.isEmpty() || kept.first().role != Role.USER) kept.add(0, ChatTurn(Role.USER, "(he opens the chat)"))
-        return (listOf(ChatTurn(Role.SYSTEM, system)) + kept) to followIds
+        if (kept.isNotEmpty() && kept.first().role != Role.USER) kept.add(0, ChatTurn(Role.USER, "(he opens the chat)"))
+
+        // ---- tail: fresh private note + his newest message(s) ----
+        val state = chats.state(p.id)
+        val query = newest.joinToString("\n") { it.text }
+        val retrieved = memories.retrieve(p.id, query.ifBlank { history.lastOrNull()?.text.orEmpty() })
+        val others = if (s.charactersKnowEachOther) {
+            chats.observeStates().first().filter { it.characterId != p.id && it.lastInteraction > 0 }
+                .mapNotNull { characters.get(it.characterId)?.name }.take(6)
+        } else emptyList()
+        val herLast = history.lastOrNull { !it.fromUser }?.text
+        val note = PromptBuilder.contextNote(relationship.promptBlock(p, state), retrieved.items, retrieved.followUps,
+            state.summary, others, herLast, extraNote)
+        val tailText = if (newest.isEmpty()) "[$note]" else "[$note]\n\n$query"
+
+        val stableTurns = listOf(ChatTurn(Role.SYSTEM, system)) + kept
+        val fullTurns = stableTurns + ChatTurn(Role.USER, tailText)
+        val full = engine.formatPrompt(fullTurns, true)
+        val stable = engine.formatPrompt(stableTurns, false)
+        return if (full.startsWith(stable)) Prompt(stable, full.substring(stable.length), retrieved.followUps.map { it.id })
+        else Prompt("", full, retrieved.followUps.map { it.id })
     }
 
     /**
-     * Pre-reads the chat (system prompt + history) into the model's cache without writing a
-     * reply, so that when he sends his next message only that message has to be processed.
+     * Reads the chat into the model (and saves a checkpoint) without writing a reply, so his
+     * next message only needs that message read. Runs when a chat is opened.
      */
     suspend fun prefill(p: Persona) {
         if (!modelManager.ensureLoaded()) return
-        val history = chats.recent(p.id, 60)
+        val history = window(p.id)
         if (history.isEmpty() || history.last().fromUser) return
         val s = settingsRepo.current()
-        val (turns, _) = buildTurns(p, history, null, s.maxReplyTokens, persistNotes = false)
-        val prompt = engine.formatPrompt(turns, addAssistantPrefix = false)
-        engine.generate(prompt, SamplingSettings(maxTokens = 0)).collect { }
+        val pr = buildPrompt(p, history, null, s.maxReplyTokens)
+        if (pr.stable.isEmpty()) return
+        // Only the stable part is needed: an empty tail with one token keeps the API simple.
+        engine.generate(" ", SamplingSettings(maxTokens = 0), stable = pr.stable, chatKey = p.id).collect { }
     }
 
     fun sampling(p: Persona, maxTokens: Int, tempOffset: Float) = SamplingSettings(
-        temperature = (p.temperature + tempOffset).coerceIn(0.1f, 1.6f),
+        // Small on-device models drift off topic when sampled too hot.
+        temperature = (minOf(p.temperature, 0.9f) + tempOffset).coerceIn(0.2f, 1.2f),
+        minP = 0.08f,
+        repeatPenalty = 1.08f,
         maxTokens = maxTokens,
     )
 
     /**
      * Generates a reply to the conversation as it is in the database (the last message is
-     * usually the user's). [onPartial] receives the visible text while streaming.
+     * usually his). [onPartial] receives the visible text while streaming.
      */
     suspend fun generate(
         p: Persona,
@@ -134,18 +156,17 @@ class ReplyGenerator @Inject constructor(
         var note: String? = instruction
         var lastFail: OutputVerdict.Fail? = null
         val prefix = engine.assistantPrefix()
+        val maxTokens = s.maxReplyTokens.coerceAtMost(if (instruction == null) 160 else 220)
         repeat(2) { attempt ->
-            // The retry (with a steering note) is a one-off: don't save that note.
-            val (turns, followUps) = buildTurns(p, history, note, s.maxReplyTokens, persistNotes = attempt == 0)
-            val prompt = engine.formatPrompt(turns, true)
+            val pr = buildPrompt(p, history, note, maxTokens)
             val sb = StringBuilder()
-            engine.generate(prompt, sampling(p, s.maxReplyTokens, s.temperatureOffset)).collect { chunk ->
+            engine.generate(pr.tail, sampling(p, maxTokens, s.temperatureOffset), stable = pr.stable, chatKey = p.id).collect { chunk ->
                 sb.append(chunk)
                 onPartial(PromptBuilder.visible(sb.toString(), p.name))
             }
-            val text = PromptBuilder.clean(sb.toString(), p.name)
+            val text = PromptBuilder.stripNarration(PromptBuilder.clean(sb.toString(), p.name), p.name)
             val verdict = if (text.isBlank()) OutputVerdict.Fail(null, "empty") else safety.checkOutput(text)
-            if (verdict is OutputVerdict.Ok) return GenerationResult(text, followUps, false, prefix + sb.toString())
+            if (verdict is OutputVerdict.Ok) return GenerationResult(text, pr.followUps, false, prefix + text)
             lastFail = verdict as OutputVerdict.Fail
             note = listOfNotNull(instruction, safety.steeringNote(verdict)).joinToString(" ")
             if (attempt == 0) onPartial("")
@@ -157,46 +178,69 @@ class ReplyGenerator @Inject constructor(
     }
 
     /**
-     * Group chat: [speaker] replies in a conversation with him and the other [members].
-     * Her own past lines are "assistant" turns; everyone else's are "user" turns prefixed with a name.
+     * Group chat: [speaker] writes her next message in a chat with him and the other [members].
+     * Her own past lines are "assistant" turns; everyone else's are "user" turns prefixed with a
+     * name. [reactTo] names who she should answer (him or one of the girls).
      */
     suspend fun generateGroup(
+        groupId: String,
         speaker: Persona,
         members: List<Persona>,
         history: List<MessageEntity>,
-        onPartial: (String) -> Unit = {},
+        reactTo: String? = null,
     ): String {
         if (!modelManager.ensureLoaded()) throw LlmException("No AI model installed. Download one in Settings → AI model.")
         val s = settingsRepo.current()
+        val profile = settingsRepo.currentProfile()
+        val me = speaker.name.substringBefore(' ')
+        val him = profile.name.ifBlank { "Him" }
         val others = members.filter { it.id != speaker.id }
         val names = members.associate { it.id to it.name.substringBefore(' ') }
-        val note = "This is a GROUP CHAT between him, you (${speaker.name}) and ${others.joinToString(" and ") { it.name }}. " +
-            "${others.joinToString("; ") { "${it.name} is ${it.age}, ${it.occupation}, ${it.tagline}" }}. " +
-            "Write only your own next message as ${speaker.name.substringBefore(' ')}, short, in your own style. " +
-            "You can react to, tease or agree with the others. Never write lines for anyone else and never prefix your name."
-        val query = history.lastOrNull { it.fromUser }?.text.orEmpty()
-        val base = listOf(ChatTurn(Role.SYSTEM, PromptBuilder.systemPrompt(speaker, s, settingsRepo.currentProfile()) + "\n\n" + note))
-        val turns = ArrayList<ChatTurn>(base.take(1))
-        for (m in history.takeLast(30)) {
+        val system = PromptBuilder.systemPrompt(speaker, s, profile) + "\n\n## Group chat\n" +
+            "This is a GROUP CHAT with $him and your friends ${others.joinToString(" and ") { it.name.substringBefore(' ') }}. " +
+            others.joinToString(" ") { "${it.name.substringBefore(' ')} is ${it.age}, ${it.occupation} in ${it.city} (${it.tagline})." } +
+            " Chat like friends in a group: answer whoever spoke last, react to the girls by name, tease them, ask them questions " +
+            "and share things about your own life. Write only your own next message as $me, short. Never write lines for anyone else and never start with a name."
+        val prefix = engine.assistantPrefix()
+        fun line(m: MessageEntity) = if (m.fromUser) "$him: ${m.text}" else "${names[m.speakerId] ?: "Someone"}: ${m.text}"
+        val lastMine = history.indexOfLast { !it.fromUser && it.speakerId == speaker.id }
+        val turns = ArrayList<ChatTurn>()
+        for (m in history.subList(0, lastMine + 1)) {
             val mine = !m.fromUser && m.speakerId == speaker.id
-            val text = if (mine) m.text else (if (m.fromUser) "Him: " else "${names[m.speakerId] ?: "Someone"}: ") + m.text
             val role = if (mine) Role.ASSISTANT else Role.USER
-            if (turns.size > 1 && turns.last().role == role) {
-                turns[turns.lastIndex] = ChatTurn(role, turns.last().content + "\n" + text)
-            } else turns.add(ChatTurn(role, text))
+            val text = if (mine) prefix + m.text else line(m)
+            if (turns.isNotEmpty() && turns.last().role == role) turns[turns.lastIndex] = ChatTurn(role, turns.last().content + "\n" + text)
+            else turns.add(ChatTurn(role, text))
         }
-        if (turns.size == 1 || turns[1].role != Role.USER) turns.add(1, ChatTurn(Role.USER, "(group chat starts)"))
-        if (turns.last().role == Role.ASSISTANT) turns.add(ChatTurn(Role.USER, "(your turn)"))
-        val prompt = engine.formatPrompt(turns, true)
+        if (turns.isNotEmpty() && turns.first().role != Role.USER) turns.add(0, ChatTurn(Role.USER, "(group chat starts)"))
+        val newer = history.subList(lastMine + 1, history.size).joinToString("\n") { line(it) }
+        val state = chats.state(speaker.id)
+        val mem = memories.retrieve(speaker.id, newer.takeLast(400)).items.take(3).joinToString("; ") { it.text }
+        val note = "[Private context: ${relationship.promptBlock(speaker, state)}" +
+            (if (mem.isNotBlank()) " You remember about $him: $mem." else "") +
+            (reactTo?.let { " Reply to $it now." } ?: "") + " Write only your message as $me.]"
+        val stableTurns = listOf(ChatTurn(Role.SYSTEM, system)) + turns
+        val full = engine.formatPrompt(stableTurns + ChatTurn(Role.USER, (if (newer.isBlank()) "" else newer + "\n\n") + note), true)
+        val stable = engine.formatPrompt(stableTurns, false)
+        val key = "${groupId}_${speaker.id}"
         val sb = StringBuilder()
-        engine.generate(prompt, sampling(speaker, s.maxReplyTokens, s.temperatureOffset)).collect { chunk ->
-            sb.append(chunk)
-            onPartial(PromptBuilder.visible(sb.toString(), speaker.name.substringBefore(' ')))
+        val maxTokens = s.maxReplyTokens.coerceAtMost(120)
+        if (full.startsWith(stable)) {
+            engine.generate(full.substring(stable.length), sampling(speaker, maxTokens, s.temperatureOffset), stable = stable, chatKey = key).collect { sb.append(it) }
+        } else {
+            engine.generate(full, sampling(speaker, maxTokens, s.temperatureOffset)).collect { sb.append(it) }
         }
-        var text = PromptBuilder.clean(sb.toString(), speaker.name.substringBefore(' '))
-        names.values.forEach { n -> Regex("\\n\\s*${Regex.escape(n)}\\s*:").find(text)?.let { text = text.substring(0, it.range.first).trim() } }
+        var text = PromptBuilder.clean(sb.toString(), me)
+        (names.values + him).forEach { n -> Regex("\\n\\s*${Regex.escape(n)}\\s*:").find(text)?.let { text = text.substring(0, it.range.first).trim() } }
+        text = PromptBuilder.stripNarration(text, me)
         val verdict = safety.checkOutput(text)
         return if (verdict is OutputVerdict.Fail && verdict.rule != null) safety.deflect(verdict.rule, speaker.petNames.firstOrNull()) else text
+    }
+
+    companion object {
+        /** Messages always kept verbatim / how far the window start jumps at a time. */
+        const val KEEP = 40
+        const val STEP = 20
     }
 
     /** One-off completion used by background jobs (memory extraction, summaries). */

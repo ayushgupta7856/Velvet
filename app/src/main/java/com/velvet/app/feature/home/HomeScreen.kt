@@ -70,7 +70,10 @@ class HomeViewModel @Inject constructor(
     private val modelManager: ModelManager,
     private val groupDao: GroupDao,
     private val updates: UpdateChecker,
+    controller: com.velvet.app.core.chat.ChatController,
 ) : ViewModel() {
+    /** Who is typing right now (replies run in the background). */
+    val status = controller.status
     var update by mutableStateOf<UpdateChecker.UpdateInfo?>(null)
         private set
     init { viewModelScope.launch { update = updates.check() } }
@@ -86,7 +89,7 @@ class HomeViewModel @Inject constructor(
 
     val items: StateFlow<List<HomeItem>> = combine(characters.visible, chats.observeStates()) { list, states ->
         val byId = states.associateBy { it.characterId }
-        list.map { HomeItem(it, byId[it.id], relationship.availability(it)) }
+        list.map { HomeItem(it, byId[it.id], relationship.availability(it, lastActiveAt = byId[it.id]?.lastUserMessageAt ?: 0L)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val previews: StateFlow<List<Pair<HomeItem, ChatPreview>>> = combine(items, chats.previews()) { items, previews ->
@@ -255,6 +258,7 @@ private fun ChatsTab(vm: HomeViewModel, onOpenChat: (String) -> Unit, onOpenGrou
     val previews by vm.previews.collectAsState()
     val groups by vm.groups.collectAsState()
     val items by vm.items.collectAsState()
+    val status by vm.status.collectAsState()
     var newGroup by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -292,7 +296,12 @@ private fun ChatsTab(vm: HomeViewModel, onOpenChat: (String) -> Unit, onOpenGrou
                     leadingContent = { Avatar(item.persona, 48.dp, online = item.availability == Availability.ONLINE) },
                     headlineContent = { Text(item.persona.name, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal) },
                     supportingContent = {
-                        Text((if (preview.fromUser) "You: " else "") + preview.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val st = status[item.persona.id]
+                        when {
+                            st?.activity != null -> Text(st.activity, color = Color(item.persona.accent), maxLines = 1)
+                            st?.typing == true -> Text("typing…", color = Color(item.persona.accent))
+                            else -> Text((if (preview.fromUser) "You: " else "") + preview.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     },
                     trailingContent = {
                         Column(horizontalAlignment = Alignment.End) {

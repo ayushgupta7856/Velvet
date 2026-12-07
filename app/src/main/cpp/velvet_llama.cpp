@@ -100,7 +100,7 @@ JNIEXPORT void JNICALL
 Java_com_velvet_app_core_llm_LlamaNative_nativeClearCache(JNIEnv *, jobject, jlong h) { if (E(h)) E(h)->clear_cache(); }
 
 JNIEXPORT jint JNICALL
-Java_com_velvet_app_core_llm_LlamaNative_nativeGenerate(JNIEnv *env, jobject, jlong h, jbyteArray jprompt,
+Java_com_velvet_app_core_llm_LlamaNative_nativeGenerate(JNIEnv *env, jobject, jlong h, jbyteArray jstable, jbyteArray jprompt,
                                                          jfloat temperature, jfloat top_p, jfloat min_p,
                                                          jfloat repeat_penalty, jint repeat_last_n, jint max_tokens,
                                                          jobject callback) {
@@ -110,7 +110,7 @@ Java_com_velvet_app_core_llm_LlamaNative_nativeGenerate(JNIEnv *env, jobject, jl
     velvet::SamplingParams sp;
     sp.temperature = temperature; sp.top_p = top_p; sp.min_p = min_p;
     sp.repeat_penalty = repeat_penalty; sp.repeat_last_n = repeat_last_n; sp.max_tokens = max_tokens;
-    return E(h)->generate(jbytes(env, jprompt), sp, [&](const std::string &text) {
+    return E(h)->generate(jbytes(env, jstable), jbytes(env, jprompt), sp, [&](const std::string &text) {
         jbyteArray arr = to_jbytes(env, text);
         jboolean keep = env->CallBooleanMethod(callback, on_token, arr);
         env->DeleteLocalRef(arr);
@@ -119,15 +119,25 @@ Java_com_velvet_app_core_llm_LlamaNative_nativeGenerate(JNIEnv *env, jobject, jl
     });
 }
 
-// [prompt_ms, tokens_per_second, prompt_tokens, reused_tokens, n_ctx, first_token_ms, generated]
+JNIEXPORT jboolean JNICALL
+Java_com_velvet_app_core_llm_LlamaNative_nativeSaveCheckpoint(JNIEnv *env, jobject, jlong h, jstring path) {
+    return E(h) ? (jboolean) E(h)->save_checkpoint(jstr(env, path)) : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_velvet_app_core_llm_LlamaNative_nativeLoadCheckpoint(JNIEnv *env, jobject, jlong h, jstring path) {
+    return E(h) ? (jboolean) E(h)->load_checkpoint(jstr(env, path)) : JNI_FALSE;
+}
+
+// [prompt_ms, tokens_per_second, prompt_tokens, reused_tokens, n_ctx, first_token_ms, generated, from_checkpoint]
 JNIEXPORT jfloatArray JNICALL
 Java_com_velvet_app_core_llm_LlamaNative_nativeStats(JNIEnv *env, jobject, jlong h) {
-    jfloatArray out = env->NewFloatArray(7);
+    jfloatArray out = env->NewFloatArray(8);
     if (!E(h)) return out;
     const auto &s = E(h)->stats();
-    float v[7] = {(float) s.prompt_ms, (float) s.gen_tps, (float) s.prompt_tokens, (float) s.reused_tokens,
-                  (float) E(h)->context_size(), (float) s.first_token_ms, (float) s.generated};
-    env->SetFloatArrayRegion(out, 0, 7, v);
+    float v[8] = {(float) s.prompt_ms, (float) s.gen_tps, (float) s.prompt_tokens, (float) s.reused_tokens,
+                  (float) E(h)->context_size(), (float) s.first_token_ms, (float) s.generated, s.from_checkpoint ? 1.f : 0.f};
+    env->SetFloatArrayRegion(out, 0, 8, v);
     return out;
 }
 

@@ -36,17 +36,21 @@ int main(int argc, char **argv) {
     std::vector<std::pair<std::string, std::string>> msgs = {{"system", blocks[0]}};
     printf("system prompt tokens: %d\n\n", e.token_count(blocks[0]));
     for (size_t i = 1; i < blocks.size(); ++i) {
+        // Same split as the app: everything before the newest message is "stable" (checkpointed).
+        std::string stable = e.apply_template(msgs, false);
         msgs.push_back({"user", blocks[i]});
         std::string prompt = e.apply_template(msgs, true);
+        std::string tail = prompt;
+        if (prompt.compare(0, stable.size(), stable) == 0) tail = prompt.substr(stable.size()); else stable.clear();
         std::string reply;
         auto g0 = std::chrono::steady_clock::now();
-        int n = e.generate(prompt, sp, [&](const std::string &t) { reply += t; return true; });
+        int n = e.generate(stable, tail, sp, [&](const std::string &t) { reply += t; return true; });
         double total = std::chrono::duration<double>(std::chrono::steady_clock::now() - g0).count();
         const auto &s = e.stats();
         printf("TURN %zu | prompt %d tok, reused %d (%.0f%%), new %d | prefill %.1f s | first token %.1f s | "
-               "gen %d tok @ %.1f tok/s | total %.1f s\n",
+               "gen %d tok @ %.1f tok/s | total %.1f s%s\n",
                i, s.prompt_tokens, s.reused_tokens, 100.0 * s.reused_tokens / std::max(1, s.prompt_tokens),
-               s.prompt_tokens - s.reused_tokens, s.prompt_ms / 1000, s.first_token_ms / 1000, n, s.gen_tps, total);
+               s.prompt_tokens - s.reused_tokens, s.prompt_ms / 1000, s.first_token_ms / 1000, n, s.gen_tps, total, s.from_checkpoint ? " (checkpoint)" : "");
         printf("  user: %.80s\n  reply: %s\n\n", blocks[i].c_str(), reply.c_str());
         fflush(stdout);
         msgs.push_back({"assistant", e.assistant_prefix() + reply});
