@@ -56,7 +56,7 @@ const char *system_info() { return llama_print_system_info(); }
 
 Engine::~Engine() { unload(); }
 
-bool Engine::load(const std::string &path, int n_ctx, int n_threads, bool embedding) {
+bool Engine::load(const std::string &path, int n_ctx, int n_threads, bool embedding, int n_threads_batch) {
     unload();
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
@@ -68,7 +68,7 @@ bool Engine::load(const std::string &path, int n_ctx, int n_threads, bool embedd
     cp.n_ubatch = kBatchSize;
     cp.n_seq_max = 1;
     cp.n_threads = n_threads;
-    cp.n_threads_batch = n_threads;
+    cp.n_threads_batch = n_threads_batch > 0 ? n_threads_batch : n_threads;
     cp.embeddings = embedding;
     ctx_ = llama_init_from_model(model_, cp);
     if (!ctx_) { llama_model_free(model_); model_ = nullptr; return false; }
@@ -77,7 +77,7 @@ bool Engine::load(const std::string &path, int n_ctx, int n_threads, bool embedd
     embedding_ = embedding;
     const char *tmpl = llama_model_chat_template(model_, nullptr);
     think_template_ = tmpl && std::strstr(tmpl, "<think>") != nullptr;
-    LOGI("model loaded: ctx=%d threads=%d think=%d", n_ctx, n_threads, (int) think_template_);
+    LOGI("model loaded: ctx=%d threads=%d/%d think=%d", n_ctx, n_threads, (int) cp.n_threads_batch, (int) think_template_);
     return true;
 }
 

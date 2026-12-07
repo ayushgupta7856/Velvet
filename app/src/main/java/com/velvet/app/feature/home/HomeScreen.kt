@@ -97,6 +97,7 @@ class HomeViewModel @Inject constructor(
         previews.mapNotNull { p -> byId[p.characterId]?.let { it to p } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val upgradeStatus = modelManager.upgradeStatus
     var hasModel by mutableStateOf(true)
         private set
 
@@ -176,6 +177,12 @@ private fun CharactersTab(vm: HomeViewModel, onOpen: (String) -> Unit, onOpenMod
             val uri = LocalUriHandler.current
             Card(Modifier.fillMaxWidth().padding(16.dp, 8.dp).clickable { uri.openUri(u.url); vm.dismissUpdate() }) {
                 Text("Update available: ${u.versionName}. Tap to download. ${u.notes}", Modifier.padding(16.dp), fontWeight = FontWeight.SemiBold)
+            }
+        }
+        val upgrade by vm.upgradeStatus.collectAsState()
+        upgrade?.let { msg ->
+            Card(Modifier.fillMaxWidth().padding(16.dp, 8.dp).clickable(onClick = onOpenModels)) {
+                Text(msg, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (!vm.hasModel) {

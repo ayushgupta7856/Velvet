@@ -62,7 +62,7 @@ class LlamaCppEngine @Inject constructor(
                 handle = 0L
             }
             ckptKey = null
-            val h = LlamaNative.nativeLoad(config.path, config.contextLength, config.threads, false)
+            val h = LlamaNative.nativeLoad(config.path, config.contextLength, config.threads, false, config.batchThreads)
             if (h == 0L) {
                 _state.value = EngineState.Failed("Could not load the model (file damaged or not enough memory)")
                 throw LlmException("nativeLoad failed")
@@ -145,6 +145,16 @@ class LlamaCppEngine @Inject constructor(
         }
         awaitClose { cancelled = true; LlamaNative.nativeStop(h) }
     }.buffer(Channel.UNLIMITED).flowOn(dispatcher)
+
+    override suspend fun hasCheckpoint(chatKey: String): Boolean = withContext(dispatcher) {
+        handle != 0L && (chatKey == ckptKey || ckptFile(chatKey).exists())
+    }
+
+    override suspend fun saveCheckpoint(): Unit = withContext(dispatcher) {
+        val h = handle
+        val k = ckptKey
+        if (h != 0L && k != null) runCatching { LlamaNative.nativeSaveCheckpoint(h, ckptFile(k).absolutePath) }
+    }
 
     override fun stop() {
         val h = handle

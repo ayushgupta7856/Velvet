@@ -52,7 +52,8 @@ data class DeviceInfo(
         if (freqs.size == cpuCores && freqs.isNotEmpty()) {
             val top = freqs.max()
             val fast = freqs.count { it >= top * 0.7 }
-            return fast.coerceIn(2, 6)
+            // Phones with only 2 fast cores (e.g. 2+6 designs) still write faster with 4 threads.
+            return maxOf(fast, minOf(4, cpuCores)).coerceIn(2, 6)
         }
         return (cpuCores / 2).coerceIn(2, 6)
     }

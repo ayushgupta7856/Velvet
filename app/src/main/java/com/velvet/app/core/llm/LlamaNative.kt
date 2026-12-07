@@ -19,7 +19,7 @@ object LlamaNative {
 
     external fun nativeInit(libDir: String)
     external fun nativeSystemInfo(): String
-    external fun nativeLoad(path: String, nCtx: Int, nThreads: Int, embedding: Boolean): Long
+    external fun nativeLoad(path: String, nCtx: Int, nThreads: Int, embedding: Boolean, nThreadsBatch: Int = 0): Long
     external fun nativeFree(handle: Long)
     external fun nativeContextSize(handle: Long): Int
     external fun nativeTokenCount(handle: Long, text: ByteArray): Int

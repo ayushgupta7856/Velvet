@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,6 +65,33 @@ class ModelManager @Inject constructor(
     fun init() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         context.registerComponentCallbacks(this)
+        scope.launch { upgradeOldChatModel() }
+    }
+
+    /** Shown on the home screen while an older model file is being replaced by a faster one. */
+    val upgradeStatus = MutableStateFlow<String?>(null)
+
+    /**
+     * Older app versions used Q4_K_M model files. Q4_0 files read prompts ~1.6x faster on phone
+     * CPUs (special ARM kernels), so the same tier is downloaded again in the new format. The old
+     * file keeps working until the new one is ready, then it is replaced and deleted.
+     */
+    private suspend fun upgradeOldChatModel() {
+        val s = settings.current()
+        if (!s.modelPath.endsWith("-q4_k_m.gguf")) return
+        val spec = spec(s.modelTier) ?: return
+        if (fileFor(spec).absolutePath == s.modelPath) return
+        if (!isInstalled(spec)) {
+            upgradeStatus.value = "Downloading a faster version of your AI model (${spec.sizeBytes / 1_048_576} MB). Chat keeps working meanwhile."
+            startDownload(spec, s.wifiOnly)
+            val done = progress(spec).first { it != null && it.state.isFinished }
+            if (done?.state != WorkInfo.State.SUCCEEDED) { upgradeStatus.value = null; return }
+        }
+        val old = File(s.modelPath)
+        activate(spec)
+        old.delete()
+        File(context.filesDir, "chatstate").deleteRecursively()
+        upgradeStatus.value = "Your AI model was upgraded to the faster version ✓"
     }
 
     fun spec(id: String): ModelSpec? = (catalog.chat + listOfNotNull(catalog.embedding, catalog.voice, catalog.image, catalog.imageLora)).firstOrNull { it.id == id }
@@ -123,6 +151,8 @@ class ModelManager @Inject constructor(
         else {
             settings.setModel(spec.id, fileFor(spec).absolutePath)
             engine.unload()
+            // Saved chat states belong to the previous model.
+            File(context.filesDir, "chatstate").deleteRecursively()
         }
     }
 
@@ -183,7 +213,9 @@ class ModelManager @Inject constructor(
         val ready = engine.state.value as? EngineState.Ready
         // Same model already loaded: keep it (reloading costs many seconds), unless he changed the context size.
         if (ready != null && ready.modelPath == s.modelPath && (s.contextOverride <= 0 || ready.contextLength == ctx)) return true
-        return runCatching { engine.load(LoadConfig(s.modelPath, ctx, threads)); true }.getOrDefault(false)
+        // Reading prompts is pure number crunching and can use every core; writing works best on the fast ones.
+        val batchThreads = if (s.threads > 0) s.threads else device.cpuCores.coerceIn(2, 8)
+        return runCatching { engine.load(LoadConfig(s.modelPath, ctx, threads, batchThreads)); true }.getOrDefault(false)
     }
 
     fun dismissThermalWarning() { _thermalWarning.value = false }

@@ -28,5 +28,7 @@ class VelvetApp : Application(), Configuration.Provider {
         ProactiveWorker.schedule(this)
         // Finish replies that were interrupted when the app was closed.
         chatController.resumePending()
+        // Read characters into the model ahead of time while charging (faster first replies).
+        com.velvet.app.core.chat.WarmUpWorker.schedule(this)
     }
 }

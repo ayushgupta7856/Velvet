@@ -16,7 +16,7 @@ data class SamplingSettings(
     val maxTokens: Int = 220,
 )
 
-data class LoadConfig(val path: String, val contextLength: Int, val threads: Int)
+data class LoadConfig(val path: String, val contextLength: Int, val threads: Int, val batchThreads: Int = 0)
 
 data class GenerationStats(
     val promptMs: Float = 0f,
@@ -67,4 +67,8 @@ interface LlmEngine {
     fun generate(prompt: String, sampling: SamplingSettings, stable: String = "", chatKey: String? = null): Flow<String>
     fun stop()
     suspend fun resetCache()
+    /** True if this chat's model state is already saved (in memory or on disk). */
+    suspend fun hasCheckpoint(chatKey: String): Boolean = false
+    /** Writes the in-memory chat state to disk now. */
+    suspend fun saveCheckpoint() {}
 }

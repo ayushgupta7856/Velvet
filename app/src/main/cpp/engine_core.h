@@ -35,7 +35,8 @@ struct Stats {
 class Engine {
 public:
     ~Engine();
-    bool load(const std::string &path, int n_ctx, int n_threads, bool embedding);
+    // n_threads: writing (fast cores); n_threads_batch: reading prompts (can use every core). 0 = same.
+    bool load(const std::string &path, int n_ctx, int n_threads, bool embedding, int n_threads_batch = 0);
     void unload();
 
     int context_size() const;

@@ -80,6 +80,32 @@ fun ChatScreen(
     val engineState by vm.engineState.collectAsState()
     val thermal by vm.thermalWarning.collectAsState()
     var input by rememberSaveable { mutableStateOf("") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var askBackground by remember { mutableStateOf(false) }
+    // After his first message: one-time ask to let replies finish when the app is closed.
+    val sendAndMaybeAsk: (String) -> Unit = { t ->
+        vm.send(t)
+        if (!com.velvet.app.core.chat.BackgroundAccess.asked(ctx) && !com.velvet.app.core.chat.BackgroundAccess.isUnrestricted(ctx)) askBackground = true
+    }
+    if (askBackground) {
+        val ba = com.velvet.app.core.chat.BackgroundAccess
+        AlertDialog(
+            onDismissRequest = { askBackground = false; ba.markAsked(ctx) },
+            title = { Text("Get replies with the app closed") },
+            text = {
+                Text("You can close the app while she's typing — her reply arrives as a notification. " +
+                    "For this, allow Velvet to run in the background" +
+                    (if (ba.isXiaomi) ". On Xiaomi/Redmi phones also turn on Autostart and set Battery saver to \"No restrictions\"." else "."))
+            },
+            confirmButton = {
+                TextButton(onClick = { ba.markAsked(ctx); askBackground = false; ba.open(ctx, ba.batteryIntent(ctx)) }) { Text("Allow") }
+            },
+            dismissButton = {
+                if (ba.isXiaomi) TextButton(onClick = { ba.markAsked(ctx); askBackground = false; ba.open(ctx, ba.autostartIntent(ctx)) }) { Text("Open Autostart") }
+                else TextButton(onClick = { ba.markAsked(ctx); askBackground = false }) { Text("Later") }
+            },
+        )
+    }
     var menu by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
@@ -161,7 +187,7 @@ fun ChatScreen(
             Column(Modifier.navigationBarsPadding().imePadding()) {
                 if (st.quickReplies.isNotEmpty() && !busy) {
                     FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        st.quickReplies.forEach { q -> SuggestionChip(onClick = { vm.send(q) }, label = { Text(q) }) }
+                        st.quickReplies.forEach { q -> SuggestionChip(onClick = { sendAndMaybeAsk(q) }, label = { Text(q) }) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
@@ -184,7 +210,7 @@ fun ChatScreen(
                     Spacer(Modifier.width(8.dp))
                     // No stop button: like a real chat, you can keep sending and she answers in order.
                     FilledIconButton(
-                        onClick = { vm.send(input); input = "" },
+                        onClick = { sendAndMaybeAsk(input); input = "" },
                         enabled = input.isNotBlank() && !vm.noModel,
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent),
                         modifier = Modifier.size(52.dp),

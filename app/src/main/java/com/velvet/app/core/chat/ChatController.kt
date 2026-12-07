@@ -99,6 +99,12 @@ class ChatController @Inject constructor(
     fun beginWork() { if (active.getAndIncrement() == 0) ReplyService.start(context) }
     fun endWork() { if (active.decrementAndGet() <= 0) { active.set(0); ReplyService.stop(context) } }
 
+    /** Suspends until no chat has work waiting (used by the safety-net job). */
+    suspend fun awaitIdle(maxMs: Long) {
+        val end = System.currentTimeMillis() + maxMs
+        while (anyBusy() && System.currentTimeMillis() < end) delay(2000)
+    }
+
     /**
      * After the app was closed or killed mid-reply: his last message is still unanswered,
      * so answer it now (only fairly recent ones).
@@ -109,10 +115,11 @@ class ChatController @Inject constructor(
                 val now = System.currentTimeMillis()
                 for (st in chats.observeStates().first()) {
                     val p = characters.get(st.characterId) ?: continue
+                    if (isBusy(p.id)) continue
                     val last = chats.recent(p.id, 1).lastOrNull() ?: continue
                     if (last.fromUser && now - last.createdAt < 6 * 3_600_000L) {
                         set(p.id) { it.copy(typing = true) }
-                        queue(p.id).send(Request.Reply(last.text))
+                        enqueue(p.id, Request.Reply(last.text))
                     }
                 }
             }
@@ -122,6 +129,26 @@ class ChatController @Inject constructor(
     @Synchronized
     private fun queue(cid: String): Channel<Request> = queues.getOrPut(cid) {
         Channel<Request>(Channel.UNLIMITED).also { ch -> scope.launch { worker(cid, ch) } }
+    }
+
+    /** Requests waiting or running per chat (prefill excluded). */
+    private val inFlight = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    fun isBusy(cid: String) = (inFlight[cid] ?: 0) > 0
+    fun anyBusy() = inFlight.values.any { it > 0 }
+
+    /**
+     * Queues work for a chat. Real work starts the keep-alive service right away (while the app
+     * is still open, which Android requires) and schedules a safety-net job that finishes the
+     * reply after a restart if Android kills the app anyway.
+     */
+    private suspend fun enqueue(cid: String, req: Request) {
+        if (req !is Request.Prefill) {
+            inFlight.merge(cid, 1, Int::plus)
+            beginWork()
+            ReplyResumeWorker.schedule(context)
+        }
+        queue(cid).send(req)
     }
 
     // ------------------------------------------------------------------ public API
@@ -135,21 +162,21 @@ class ChatController @Inject constructor(
             chats.saveState(relationship.onUserMessage(chats.state(cid), msg))
             // She "sees" it straight away: typing shows at once, even if the model is still busy.
             set(cid) { it.copy(quickReplies = emptyList(), typing = true) }
-            queue(cid).send(Request.Reply(msg))
+            enqueue(cid, Request.Reply(msg))
         }
     }
 
-    fun regenerate(cid: String, messageId: Long) { scope.launch { queue(cid).send(Request.Regenerate(messageId)) } }
-    fun startScenario(cid: String, index: Int) { scope.launch { queue(cid).send(Request.Scenario(index)) } }
+    fun regenerate(cid: String, messageId: Long) { scope.launch { enqueue(cid, Request.Regenerate(messageId)) } }
+    fun startScenario(cid: String, index: Int) { scope.launch { enqueue(cid, Request.Scenario(index)) } }
 
     /** Reads the chat into the model while he is typing, so the reply starts quickly. */
-    fun prefill(cid: String) { scope.launch { queue(cid).send(Request.Prefill) } }
+    fun prefill(cid: String) { scope.launch { enqueue(cid, Request.Prefill) } }
 
     fun editAndReply(cid: String, m: MessageEntity, newText: String) {
         scope.launch {
             chats.editText(m, newText.trim())
             chats.deleteAfter(cid, m.id)
-            queue(cid).send(Request.Reply(newText.trim()))
+            enqueue(cid, Request.Reply(newText.trim()))
         }
     }
 
@@ -159,8 +186,10 @@ class ChatController @Inject constructor(
         for (first in ch) {
             // Coalesce: several unanswered messages get one reply; prefill is skipped if real work is waiting.
             var req = first
+            var taken = if (first is Request.Prefill) 0 else 1
             while (true) {
                 val next = ch.tryReceive().getOrNull() ?: break
+                if (next !is Request.Prefill) taken++
                 req = when {
                     next is Request.Prefill -> req
                     req is Request.Prefill -> next
@@ -169,13 +198,15 @@ class ChatController @Inject constructor(
                 }
             }
             process(cid, req)
+            if (taken > 0) {
+                inFlight.merge(cid, -taken, Int::plus)
+                repeat(taken) { endWork() }
+            }
         }
     }
 
     private suspend fun process(cid: String, req: Request) {
         val p = characters.get(cid) ?: return
-        val work = req !is Request.Prefill
-        if (work) beginWork()
         try {
             when (req) {
                 is Request.Prefill -> runCatching { generator.prefill(p) }
@@ -189,7 +220,6 @@ class ChatController @Inject constructor(
             set(cid) { it.copy(error = "Something went wrong: ${e.message}") }
         } finally {
             set(cid) { it.copy(typing = false, activity = null) }
-            if (work) endWork()
         }
     }
 

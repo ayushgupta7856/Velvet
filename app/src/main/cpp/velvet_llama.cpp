@@ -52,9 +52,9 @@ Java_com_velvet_app_core_llm_LlamaNative_nativeSystemInfo(JNIEnv *env, jobject) 
 
 JNIEXPORT jlong JNICALL
 Java_com_velvet_app_core_llm_LlamaNative_nativeLoad(JNIEnv *env, jobject, jstring path, jint n_ctx, jint n_threads,
-                                                     jboolean embedding) {
+                                                     jboolean embedding, jint n_threads_batch) {
     auto *e = new velvet::Engine();
-    if (!e->load(jstr(env, path), n_ctx, n_threads, embedding)) { delete e; return 0; }
+    if (!e->load(jstr(env, path), n_ctx, n_threads, embedding, n_threads_batch)) { delete e; return 0; }
     return reinterpret_cast<jlong>(e);
 }
 
