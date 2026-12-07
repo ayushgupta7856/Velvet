@@ -71,20 +71,20 @@ object PromptBuilder {
         herLastMessage: String? = null,
         instruction: String? = null,
     ): String = buildString {
-        append("Private context, never quote it: ").append(relationship)
+        // Kept small on purpose: this part is read fresh for every message.
+        append("Private context: ").append(relationship)
         val mem = (followUps.map { "${it.text} (ask how it went)" } + memories.map { it.text }).distinct()
         if (mem.isNotEmpty()) {
-            append(" Things you remember about him: ")
-            var budget = 420
+            append(" You remember: ")
+            var budget = 240
             val parts = ArrayList<String>()
             for (m in mem) { if (budget - m.length < 0) break; budget -= m.length; parts.add(m) }
             append(parts.joinToString("; ")).append('.')
         }
-        if (summary.isNotBlank()) append(" Earlier in your chats: ").append(summary.take(360))
-        if (otherCharacters.isNotEmpty()) append(" He also chats with: ${otherCharacters.joinToString()}.")
-        if (!herLastMessage.isNullOrBlank()) append(" Your last message to him was: \"").append(herLastMessage.take(200)).append("\" — his text below answers that.")
+        if (summary.isNotBlank()) append(" Earlier: ").append(summary.take(220))
+        if (!herLastMessage.isNullOrBlank()) append(" He's answering your \"").append(herLastMessage.take(90)).append("\".")
         if (!instruction.isNullOrBlank()) append(" ").append(instruction)
-        append(" Now text him back directly, as yourself.")
+        append(" Reply to him directly.")
     }.trim()
 
     @Suppress("unused")

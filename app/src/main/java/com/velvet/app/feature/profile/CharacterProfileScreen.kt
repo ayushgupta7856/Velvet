@@ -39,13 +39,18 @@ class ProfileViewModel @Inject constructor(
     private val characters: CharacterRepository,
     private val chats: ChatRepository,
     val relationship: RelationshipEngine,
+    controller: com.velvet.app.core.chat.ChatController,
 ) : ViewModel() {
     val id: String = checkNotNull(handle["id"])
     var persona by mutableStateOf<Persona?>(null)
         private set
     val state = chats.observeState(id)
 
-    init { viewModelScope.launch { persona = characters.get(id) } }
+    init {
+        viewModelScope.launch { persona = characters.get(id) }
+        // Start reading her into the model while he looks at her profile: the first reply is faster.
+        controller.prefill(id)
+    }
     fun toggleFavourite() = viewModelScope.launch { chats.toggleFavourite(id) }
     fun setProactive(on: Boolean) = viewModelScope.launch { chats.updateState(id) { it.copy(proactiveEnabled = on) } }
 }

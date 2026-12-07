@@ -78,10 +78,10 @@ class RelationshipEngine @Inject constructor() {
     fun promptBlock(p: Persona, state: ConversationStateEntity, now: LocalDateTime = LocalDateTime.now()): String {
         val time = now.format(DateTimeFormatter.ofPattern("EEEE h:mm a"))
         val avail = when (availability(p, now, state.lastUserMessageAt)) {
-            Availability.SLEEPING -> "It's late and you're in bed, a little sleepy, but you still text him back."
-            Availability.AT_WORK -> "You're at work right now (${p.occupation}), texting him on a break."
+            Availability.SLEEPING -> "You're in bed, sleepy."
+            Availability.AT_WORK -> "You're at work, on a break."
             Availability.BUSY -> "You're a bit busy."
-            Availability.ONLINE -> "You're free right now."
+            Availability.ONLINE -> "You're free."
         }
         val since = if (state.lastUserMessageAt > 0) {
             val h = (System.currentTimeMillis() - state.lastUserMessageAt) / 3_600_000
@@ -91,6 +91,6 @@ class RelationshipEngine @Inject constructor() {
                 else -> ""
             }
         } else "This is your first conversation with him."
-        return "It is $time. $avail Your relationship: ${affectionLabel(state.affection)} (affection ${state.affection}/100). Your current mood: ${state.mood}. $since".trim()
+        return "$time. $avail Bond: ${affectionLabel(state.affection)}. Mood: ${state.mood}. $since".trim()
     }
 }

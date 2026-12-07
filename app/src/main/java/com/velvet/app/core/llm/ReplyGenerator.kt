@@ -128,7 +128,7 @@ class ReplyGenerator @Inject constructor(
     suspend fun prefill(p: Persona) {
         if (!modelManager.ensureLoaded()) return
         val history = window(p.id)
-        if (history.isEmpty() || history.last().fromUser) return
+        if (history.isNotEmpty() && history.last().fromUser) return
         val s = settingsRepo.current()
         val pr = buildPrompt(p, history, null, s.maxReplyTokens)
         if (pr.stable.isEmpty()) return
