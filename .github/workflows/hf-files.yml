@@ -1,0 +1,27 @@
+name: List Hugging Face files
+
+on:
+  workflow_dispatch:
+    inputs:
+      repos:
+        default: "mradermacher/Huihui-Qwen3.5-2B-abliterated-i1-GGUF mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF mradermacher/Huihui-Qwen3.5-2B-abliterated-GGUF mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF"
+      match:
+        default: "Q4_0"
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          for r in "${{ inputs.repos }}".split():
+              try:
+                  d = json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{r}/tree/main"))
+              except Exception as e:
+                  print(r, "ERR", e); continue
+              for f in d:
+                  if "${{ inputs.match }}".lower() in f["path"].lower():
+                      sha = (f.get("lfs") or {}).get("oid", "")
+                      print("FILE", r, f["path"], f.get("size"), sha)
+          PY
