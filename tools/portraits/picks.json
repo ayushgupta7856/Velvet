@@ -1,0 +1,16 @@
+{
+  "_note": "Owner's portrait picks. 1 = realvis v1, 2 = realvis v2, 3 = epic v1, 4 = epic v2. 'new' gives a second image to a new character id.",
+  "picks": {
+    "aditi": 1, "aiko": 2, "alina": 2, "anastasia": 1, "anjali": 1, "ashley": 1, "chloe": 3, "daria": 1,
+    "dolma": 1, "elena": 3, "emily": 2, "hailey": 2, "isabella": 2, "jessica": 2, "kavya": 2, "lily": 1,
+    "madison": 2, "mahi": 1, "mei": 1, "naina": 1, "nandini": 3, "natasha": 1, "pema": 1, "rachel": 1,
+    "raina": 1, "rin": 1, "ritu": 1, "riya": 2, "sarah": 1, "simran": 2, "sonam": 1, "tanya": 2,
+    "tara": 1, "vanessa": 2, "yuki": 1, "zoya": 1
+  },
+  "new": {
+    "kira": ["alina", 3], "polina": ["anastasia", 3], "brooke": ["ashley", 4], "sofia": ["daria", 4],
+    "grace": ["emily", 4], "megan": ["hailey", 3], "hana": ["mei", 2], "katya": ["natasha", 4],
+    "ishita": ["raina", 4], "taylor": ["sarah", 4], "diki": ["sonam", 4], "kritika": ["tara", 4],
+    "miyu": ["yuki", 3]
+  }
+}

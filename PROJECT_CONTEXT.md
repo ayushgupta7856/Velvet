@@ -10,7 +10,7 @@ without code changes because features only talk to `core.*`).
 ```
 app/src/main/
 ├─ cpp/                       velvet_llama.cpp (JNI) + CMakeLists.txt; llama.cpp pinned tag fetched by Gradle (fetchLlamaCpp)
-├─ assets/characters/*.json   all 36 personas (30 companion + 6 adult partners)
+├─ assets/characters/*.json   all 49 personas (36 from tools/gen_characters.py + 13 from tools/new_characters.py)
 ├─ assets/models.json         model catalog (URLs, sizes, sha256, context per tier)
 └─ java/com/velvet/app/
    ├─ app/                    VelvetApp (Hilt, WorkManager), MainActivity, navigation, theme, DI
