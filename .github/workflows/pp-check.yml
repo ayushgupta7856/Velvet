@@ -1,0 +1,37 @@
+name: Prompt-reading speed check (ARM64)
+
+# Compares upstream llama-bench with the app engine on the same model, with different thread
+# counts, to find out whether reading the prompt can be made faster.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        default: "https://huggingface.co/mradermacher/Huihui-Qwen3.5-2B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-2B-abliterated.Q4_K_M.gguf"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build llama-bench and app bench
+        run: |
+          sudo apt-get install -y ninja-build > /dev/null
+          TAG=$(grep -oE 'llamaCppTag = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          curl -sL https://github.com/ggml-org/llama.cpp/archive/refs/tags/$TAG.tar.gz | tar xz -C $RUNNER_TEMP
+          L=$RUNNER_TEMP/llama.cpp-$TAG
+          cmake -S $L -B $RUNNER_TEMP/up -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=OFF > /dev/null
+          cmake --build $RUNNER_TEMP/up -j4 --target llama-bench > /dev/null
+          cmake -S tools/bench -B $RUNNER_TEMP/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_SRC_DIR=$L -DGGML_NATIVE=ON > /dev/null
+          cmake --build $RUNNER_TEMP/b -j4 --target bench > /dev/null
+          nproc
+      - name: Download
+        run: curl -sfL -o $RUNNER_TEMP/m.gguf "${{ inputs.url }}"
+      - name: llama-bench
+        run: |
+          for t in 4 8; do $RUNNER_TEMP/up/bin/llama-bench -m $RUNNER_TEMP/m.gguf -p 512 -n 32 -t $t -r 1 2>/dev/null | tee -a $GITHUB_STEP_SUMMARY; done
+          $RUNNER_TEMP/up/bin/llama-bench -m $RUNNER_TEMP/m.gguf -p 512 -n 0 -t 4 -b 128 -ub 128 -r 1 2>/dev/null | tee -a $GITHUB_STEP_SUMMARY
+          $RUNNER_TEMP/up/bin/llama-bench -m $RUNNER_TEMP/m.gguf -p 512 -n 0 -t 4 -fa 1 -r 1 2>/dev/null | tee -a $GITHUB_STEP_SUMMARY
+      - name: App engine, 4 and 8 threads
+        run: |
+          python3 tools/bench/make_script.py app/src/main/assets/characters/emily.json --long > script.txt
+          for t in 4 8; do echo "threads $t"; $RUNNER_TEMP/b/bench $RUNNER_TEMP/m.gguf 4096 $t script.txt 60 2>/dev/null | grep TURN | head -2; done
