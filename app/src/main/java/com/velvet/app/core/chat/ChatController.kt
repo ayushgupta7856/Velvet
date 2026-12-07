@@ -160,9 +160,19 @@ class ChatController @Inject constructor(
         scope.launch {
             chats.addUser(cid, msg)
             chats.saveState(relationship.onUserMessage(chats.state(cid), msg))
+            rememberQuickFacts(listOf(cid), msg)
             // She "sees" it straight away: typing shows at once, even if the model is still busy.
             set(cid) { it.copy(quickReplies = emptyList(), typing = true) }
             enqueue(cid, Request.Reply(msg))
+        }
+    }
+
+    /** Instant memories from his message, saved for each of [cids] (several in a group chat). */
+    fun rememberQuickFacts(cids: List<String>, msg: String) {
+        val facts = com.velvet.app.core.memory.QuickFacts.extract(msg)
+        if (facts.isEmpty()) return
+        scope.launch {
+            for (cid in cids) for (f in facts) runCatching { memories.add(cid, f.text, f.type, f.importance, f.followUpDay) }
         }
     }
 
@@ -250,7 +260,7 @@ class ChatController @Inject constructor(
             else -> null
         }
         answer(p, s, voiceStyle = voiceStyle)
-        MemoryWorker.schedule(context, cid, immediate = state.messagesSinceExtraction >= 10)
+        MemoryWorker.schedule(context, cid, immediate = state.messagesSinceExtraction >= 6)
     }
 
     private suspend fun answer(p: Persona, s: AppSettings, instruction: String? = null, voiceStyle: VoiceStyle? = null) {
@@ -264,8 +274,29 @@ class ChatController @Inject constructor(
         }
         if (voiceNote != null) set(cid) { it.copy(activity = "recording a voice note…") }
         val history = generator.window(cid)
-        val res = generator.generate(p, history, listOfNotNull(instruction, voiceNote).joinToString(" ").ifBlank { null })
+        // Text replies arrive like real texting: a finished first sentence is sent while she keeps
+        // typing the rest, so he sees something within seconds of her starting to write.
+        val stream = if (voiceStyle == null) BubbleStream(p) else null
+        val partials = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val poster = stream?.let { st -> scope.launch { for (vis in partials) st.offer(vis) } }
+        val res = try {
+            generator.generate(p, history, listOfNotNull(instruction, voiceNote).joinToString(" ").ifBlank { null },
+                onPartial = { if (stream != null) partials.trySend(it) })
+        } finally {
+            partials.close()
+            poster?.join()
+        }
         if (res.followUpIds.isNotEmpty()) memories.markFollowedUp(res.followUpIds)
+        if (stream != null && stream.posted.isNotEmpty()) {
+            if (res.replacedBySafety) {
+                stream.posted.forEach { chats.delete(it) }
+            } else {
+                stream.finish(res)
+                notifyIfAway(p, res.text)
+                if (s.quickReplies) suggestQuickReplies(p)
+                return
+            }
+        }
         if (voiceStyle != null && !res.replacedBySafety) {
             val clip = voice.speak(p, res.text, voiceStyle, "${cid}_${System.currentTimeMillis()}.wav")
             chats.addVoice(cid, res.text, clip.path, clip.durationMs, promptText = res.promptText)
@@ -280,6 +311,41 @@ class ChatController @Inject constructor(
         }
         notifyIfAway(p, res.text)
         if (s.quickReplies) suggestQuickReplies(p)
+    }
+
+    /** Posts finished sentences of a reply while the rest is still being written (max 2 early bubbles). */
+    private inner class BubbleStream(val p: Persona) {
+        val posted = ArrayList<Long>()
+        private var consumed = 0
+        private var dead = false
+        private val boundary = Regex("[.!?…]+[\"')\\]]*\\s+|\\n+")
+
+        suspend fun offer(vis: String) {
+            if (dead) return
+            if (vis.length < consumed) { dead = true; return } // a retry restarted the text
+            if (posted.size >= 2) return
+            val rest = vis.substring(consumed)
+            val m = boundary.findAll(rest).lastOrNull { it.range.last + 1 < rest.length } ?: return
+            val seg = rest.substring(0, m.range.last + 1)
+            if (seg.trim().length < 25) return
+            val text = PromptBuilder.stripNarration(seg.trim(), p.name)
+            consumed += seg.length
+            if (text.isBlank() || safety.checkOutput(text) !is com.velvet.app.core.safety.OutputVerdict.Ok) return
+            set(p.id) { it.copy(typing = true) }
+            posted += chats.addReply(p.id, text, promptText = if (posted.isEmpty()) "" else "")
+        }
+
+        suspend fun finish(res: com.velvet.app.core.llm.GenerationResult) {
+            // The whole reply is kept once (on the first bubble) for the model's history.
+            chats.setPromptText(posted.first(), res.promptText)
+            val rest = res.rawVisible.drop(consumed).trim()
+            val text = if (rest.isEmpty()) "" else PromptBuilder.stripNarration(rest, p.name)
+            set(p.id) { it.copy(typing = false) }
+            if (text.isNotBlank()) {
+                typingPause(p.id, text)
+                chats.addReply(p.id, text, promptText = "")
+            }
+        }
     }
 
     private suspend fun sendPhoto(p: Persona) {

@@ -218,6 +218,9 @@ class ModelManager @Inject constructor(
         return runCatching { engine.load(LoadConfig(s.modelPath, ctx, threads, batchThreads)); true }.getOrDefault(false)
     }
 
+    /** Runs work in the app-wide scope (survives leaving a screen). */
+    fun launch(block: suspend () -> Unit) = scope.launch { block() }
+
     fun dismissThermalWarning() { _thermalWarning.value = false }
 
     /**
@@ -238,7 +241,6 @@ class ModelManager @Inject constructor(
         appendLine("Load: ${if (wasLoaded) "already loaded" else "%.1f s".format((System.currentTimeMillis() - t0) / 1000f)} · context ${engine.contextLength}")
         val para = "I just got home after a long day at work, the traffic was terrible and I am so tired, tell me something nice about your day. "
         val prompt = engine.formatPrompt(listOf(ChatTurn(Role.SYSTEM, "You are a friendly woman texting."), ChatTurn(Role.USER, para.repeat(18))), true)
-        engine.resetCache()
         val g0 = System.currentTimeMillis()
         engine.generate(prompt, SamplingSettings(maxTokens = 48, temperature = 0.7f)).collect { }
         val st = engine.lastStats.value

@@ -89,49 +89,70 @@ class GroupChatViewModel @Inject constructor(
         return if (shuffled.size >= 3 && Random.nextFloat() < 0.5f) shuffled else shuffled.take(minOf(2, shuffled.size))
     }
 
+    /** Set when he sends more while the girls are still answering: they answer again afterwards. */
+    @Volatile private var again = false
+    var sending by mutableStateOf(false)
+        private set
+
+    /** He can always send; messages sent while they reply are answered in the next round. */
     fun send(text: String) {
         val msg = text.trim()
-        if (msg.isEmpty() || busy || members.isEmpty()) return
+        if (msg.isEmpty() || members.isEmpty()) return
+        controller.scope.launch {
+            chats.addUser(id, msg)
+            controller.rememberQuickFacts(members.map { it.id }, msg)
+        }
+        if (job?.isActive == true) { again = true; return }
         // Runs in the app-wide scope (kept alive by a foreground service): replies finish even
         // if he leaves the group or closes the app.
+        controller.beginWork()
         job = controller.scope.launch {
-            controller.beginWork()
+            sending = true
             try {
-                chats.addUser(id, msg)
-                val v = safety.checkInput(msg, members.first(), null)
-                if (v !is InputVerdict.Allow) {
-                    val reply = if (v is InputVerdict.Crisis) v.reply else (v as InputVerdict.Deflect).reply
-                    chats.addGroupReply(id, members.first().id, reply)
-                    return@launch
-                }
-                val him = "him"
-                var lastSpeaker: Persona? = null
-                var count = 0
-                for (p in responders(msg)) {
-                    typingId = p.id
-                    val reply = generator.generateGroup(id, p, members, generator.window(id), reactTo = him)
-                    if (reply.isNotBlank()) { chats.addGroupReply(id, p.id, reply); lastSpeaker = p; count++ }
-                }
-                // The girls also talk to each other: sometimes one reacts to what another just said.
-                while (members.size > 1 && count < 4 && lastSpeaker != null && Random.nextFloat() < 0.45f) {
-                    val other = members.filter { it.id != lastSpeaker!!.id }.random()
-                    typingId = other.id
-                    delay(600)
-                    val reply = generator.generateGroup(id, other, members, generator.window(id), reactTo = lastSpeaker!!.name.substringBefore(' '))
-                    if (reply.isBlank()) break
-                    chats.addGroupReply(id, other.id, reply)
-                    lastSpeaker = other
-                    count++
-                }
-                // What was said here goes into each girl's own memory.
+                do {
+                    again = false
+                    round(chats.recent(id, 6).lastOrNull { it.fromUser }?.text ?: msg)
+                } while (again)
                 com.velvet.app.core.memory.MemoryWorker.schedule(appContext, id, immediate = false)
             } catch (e: LlmException) {
                 error = e.message
+            } catch (e: Exception) {
+                error = "Something went wrong: ${e.message}"
             } finally {
                 typingId = null
                 streaming = null
+                sending = false
                 controller.endWork()
             }
+        }
+    }
+
+    private suspend fun round(msg: String) {
+        delay(300)
+        val v = safety.checkInput(msg, members.first(), null)
+        if (v !is InputVerdict.Allow) {
+            val reply = if (v is InputVerdict.Crisis) v.reply else (v as InputVerdict.Deflect).reply
+            chats.addGroupReply(id, members.first().id, reply)
+            return
+        }
+        var lastSpeaker: Persona? = null
+        var count = 0
+        for (p in responders(msg)) {
+            typingId = p.id
+            val reply = generator.generateGroup(id, p, members, generator.window(id), reactTo = "him")
+            if (reply.isNotBlank()) { chats.addGroupReply(id, p.id, reply); lastSpeaker = p; count++ }
+            if (again) return
+        }
+        // The girls also talk to each other: sometimes one reacts to what another just said.
+        while (members.size > 1 && count < 4 && lastSpeaker != null && !again && Random.nextFloat() < 0.45f) {
+            val other = members.filter { it.id != lastSpeaker!!.id }.random()
+            typingId = other.id
+            delay(600)
+            val reply = generator.generateGroup(id, other, members, generator.window(id), reactTo = lastSpeaker!!.name.substringBefore(' '))
+            if (reply.isBlank()) break
+            chats.addGroupReply(id, other.id, reply)
+            lastSpeaker = other
+            count++
         }
     }
 
@@ -177,7 +198,7 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupChatViewModel = hiltViewModel()
                 OutlinedTextField(input, { input = it }, Modifier.weight(1f), maxLines = 5, shape = RoundedCornerShape(24.dp),
                     placeholder = { Text("Message the group") })
                 Spacer(Modifier.width(8.dp))
-                FilledIconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank() && !vm.busy, modifier = Modifier.size(52.dp)) {
+                FilledIconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank(), modifier = Modifier.size(52.dp)) {
                     Icon(Icons.Default.Send, "Send")
                 }
             }

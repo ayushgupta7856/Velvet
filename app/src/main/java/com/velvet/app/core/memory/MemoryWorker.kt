@@ -47,17 +47,19 @@ class MemoryWorker @AssistedInject constructor(
     private val engine: LlmEngine,
     private val settings: SettingsRepository,
     private val groups: com.velvet.app.core.data.db.GroupDao,
+    private val controller: com.velvet.app.core.chat.ChatController,
 ) : CoroutineWorker(context, params) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
     override suspend fun doWork(): Result {
         val cid = inputData.getString(KEY_CID) ?: return Result.failure()
-        // Never compete with a live chat for the model: wait until he has left the app.
-        val foreground = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        // Never compete with a live reply for the model: wait while she is typing or he is
+        // actively texting (last message under ~90 s ago), then run.
+        val lastMsg = chats.recent(cid, 1).lastOrNull()?.createdAt ?: 0L
+        if (controller.anyBusy() || System.currentTimeMillis() - lastMsg < 90_000L) {
+            schedule(applicationContext, cid, immediate = true); return Result.success()
         }
-        if (foreground) { schedule(applicationContext, cid, immediate = false); return Result.success() }
         if (cid.startsWith("group_")) return runCatching { extractGroup(cid); Result.success() }.getOrElse { Result.failure() }
         val persona = characters.get(cid) ?: return Result.failure()
         return runCatching {
@@ -150,7 +152,7 @@ class MemoryWorker @AssistedInject constructor(
         fun schedule(context: Context, cid: String, immediate: Boolean) {
             val req = OneTimeWorkRequestBuilder<MemoryWorker>()
                 .setInputData(workDataOf(KEY_CID to cid))
-                .setInitialDelay(if (immediate) 20 else 300, TimeUnit.SECONDS)
+                .setInitialDelay(if (immediate) 100 else 180, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork("memory-$cid", ExistingWorkPolicy.REPLACE, req)
         }

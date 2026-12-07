@@ -20,6 +20,8 @@ data class GenerationResult(
     val replacedBySafety: Boolean,
     /** Exact prompt text for this reply (assistant prefix + raw model output), stored with it. */
     val promptText: String? = null,
+    /** The model's text before narration was removed (what streaming bubbles were cut from). */
+    val rawVisible: String = text,
 )
 
 /**
@@ -162,7 +164,8 @@ class ReplyGenerator @Inject constructor(
         var note: String? = instruction
         var lastFail: OutputVerdict.Fail? = null
         val prefix = engine.assistantPrefix()
-        val maxTokens = s.maxReplyTokens.coerceAtMost(if (instruction == null) 160 else 220)
+        // Real texts are short, and every word costs time on a phone (~4 words/s on mid-range).
+        val maxTokens = s.maxReplyTokens.coerceAtMost(if (instruction == null) 110 else 200)
         repeat(2) { attempt ->
             val tBuild = System.currentTimeMillis()
             val pr = buildPrompt(p, history, note, maxTokens)
@@ -181,7 +184,7 @@ class ReplyGenerator @Inject constructor(
                     st.generated, (System.currentTimeMillis() - tGen - st.promptMs.toLong()) / 1000f)
             val text = PromptBuilder.stripNarration(PromptBuilder.clean(sb.toString(), p.name), p.name)
             val verdict = if (text.isBlank()) OutputVerdict.Fail(null, "empty") else safety.checkOutput(text)
-            if (verdict is OutputVerdict.Ok) return GenerationResult(text, pr.followUps, false, prefix + text)
+            if (verdict is OutputVerdict.Ok) return GenerationResult(text, pr.followUps, false, prefix + text, PromptBuilder.clean(sb.toString(), p.name))
             lastFail = verdict as OutputVerdict.Fail
             note = listOfNotNull(instruction, safety.steeringNote(verdict)).joinToString(" ")
             if (attempt == 0) onPartial("")
@@ -230,9 +233,13 @@ class ReplyGenerator @Inject constructor(
         if (turns.isNotEmpty() && turns.first().role != Role.USER) turns.add(0, ChatTurn(Role.USER, "(group chat starts)"))
         val newer = history.subList(lastMine + 1, history.size).joinToString("\n") { line(it) }
         val state = chats.state(speaker.id)
+        // Her own private chat with him carries into the group (memories, summary, last thing said).
         val mem = memories.retrieve(speaker.id, newer.takeLast(400)).items.take(3).joinToString("; ") { it.text }
+        val privateLast = chats.recent(speaker.id, 2).joinToString(" / ") { (if (it.fromUser) "he: " else "you: ") + it.text.take(80) }
         val note = "[Private context: ${relationship.promptBlock(speaker, state)}" +
             (if (mem.isNotBlank()) " You remember about $him: $mem." else "") +
+            (if (state.summary.isNotBlank()) " Your private chats with him so far: ${state.summary.take(160)}." else "") +
+            (if (privateLast.isNotBlank()) " Last in your private chat: $privateLast." else "") +
             (reactTo?.let { " Reply to $it now." } ?: "") + " Write only your message as $me.]"
         val stableTurns = listOf(ChatTurn(Role.SYSTEM, system)) + turns
         val full = engine.formatPrompt(stableTurns + ChatTurn(Role.USER, (if (newer.isBlank()) "" else newer + "\n\n") + note), true)

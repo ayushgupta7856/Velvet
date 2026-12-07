@@ -48,9 +48,17 @@ class ModelManagerViewModel @Inject constructor(
         private set
     var speedReport by mutableStateOf<String?>(null)
         private set
-    fun runSpeedTest() = viewModelScope.launch {
-        speedReport = "Testing… (up to a few minutes on a slow phone)"
-        speedReport = runCatching { manager.speedTest() }.getOrElse { "Speed test failed: ${it.message}" }
+    var testing by mutableStateOf(false)
+        private set
+    fun runSpeedTest() {
+        if (testing) return
+        testing = true
+        speedReport = null
+        // App-wide scope: leaving this screen doesn't cancel the test.
+        manager.launch {
+            speedReport = runCatching { manager.speedTest() }.getOrElse { "Speed test failed: ${it.message}" }
+            testing = false
+        }
     }
 
     fun progress(spec: ModelSpec): Flow<DownloadProgress?> = manager.progress(spec)
@@ -144,12 +152,14 @@ fun ModelManagerContent(compact: Boolean, vm: ModelManagerViewModel = hiltViewMo
         if (timing.isNotBlank()) Text(timing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         Row {
-            OutlinedButton(onClick = { vm.runSpeedTest() }) { Text("Run speed test") }
+            OutlinedButton(onClick = { vm.runSpeedTest() }, enabled = !vm.testing) { Text(if (vm.testing) "Testing…" else "Run speed test") }
             Spacer(Modifier.width(8.dp))
             vm.speedReport?.let { r ->
                 TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(r)) }) { Text("Copy report") }
             }
         }
+        if (vm.testing) Text("Testing… this can take a few minutes on a slow phone. The report appears here when done.",
+            style = MaterialTheme.typography.bodySmall)
         vm.speedReport?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(16.dp))
         Text("Advanced", fontWeight = FontWeight.SemiBold)
