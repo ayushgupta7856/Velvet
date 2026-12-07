@@ -1,0 +1,35 @@
+name: Q4_0 fast-kernel check (ARM64)
+
+# ARM CPUs have special fast matrix kernels in llama.cpp that only work with the Q4_0 format
+# (weights are repacked at load). This compares prompt-reading speed of Q4_K_M (current) vs Q4_0.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        default: "https://huggingface.co/mradermacher/Huihui-Qwen3.5-2B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-2B-abliterated"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          sudo apt-get install -y ninja-build > /dev/null
+          TAG=$(grep -oE 'llamaCppTag = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          curl -sL https://github.com/ggml-org/llama.cpp/archive/refs/tags/$TAG.tar.gz | tar xz -C $RUNNER_TEMP
+          L=$RUNNER_TEMP/llama.cpp-$TAG
+          cmake -S $L -B $RUNNER_TEMP/up -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=OFF > /dev/null
+          cmake --build $RUNNER_TEMP/up -j4 --target llama-bench llama-quantize > /dev/null
+      - name: Download and make Q4_0
+        run: |
+          curl -sfL -o $RUNNER_TEMP/q4km.gguf "${{ inputs.base }}.Q4_K_M.gguf"
+          curl -sfL -o $RUNNER_TEMP/q8.gguf "${{ inputs.base }}.Q8_0.gguf" || curl -sfL -o $RUNNER_TEMP/q8.gguf "${{ inputs.base }}.f16.gguf"
+          $RUNNER_TEMP/up/bin/llama-quantize --allow-requantize $RUNNER_TEMP/q8.gguf $RUNNER_TEMP/q40.gguf Q4_0 4 > /dev/null 2>&1
+          ls -la $RUNNER_TEMP/*.gguf
+      - name: Compare (4 and 8 threads)
+        run: |
+          for m in q4km q40; do for t in 4 8; do
+            echo "== $m threads $t"
+            $RUNNER_TEMP/up/bin/llama-bench -m $RUNNER_TEMP/$m.gguf -p 512 -n 32 -t $t -r 1 2>/dev/null | grep -E "pp|tg" | tee -a $GITHUB_STEP_SUMMARY
+          done; done
