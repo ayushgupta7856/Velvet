@@ -1,0 +1,141 @@
+name: Voice samples (compare TTS engines)
+
+# Makes the same lines with the current voice (Kokoro) and with two voice-cloning engines
+# (Pocket TTS, ZipVoice) that copy the emotion of a short reference recording (Expresso
+# dataset, CC BY-NC 4.0: happy / whisper / sad / laughing styles). Times each on ARM64 (phone-like)
+# and commits the WAV files to voice_samples/ so they can be played from GitHub.
+on:
+  workflow_dispatch:
+    inputs:
+      speaker:
+        description: "Expresso female speaker (ex02 or ex04)"
+        default: "ex04"
+
+permissions:
+  contents: write
+
+jobs:
+  samples:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install
+        run: |
+          python3 -m pip install -q --break-system-packages sherpa-onnx==1.13.8 soundfile pyarrow numpy
+          cd $RUNNER_TEMP
+          for f in kokoro-int8-multi-lang-v1_0 sherpa-onnx-pocket-tts-int8-2026-01-26 sherpa-onnx-zipvoice-distill-int8-zh-en-emilia; do
+            curl -sfL https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$f.tar.bz2 | tar xj
+          done
+          ls $RUNNER_TEMP/*/ | head -80
+      - name: Reference clips (Expresso)
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, io
+          import pyarrow.parquet as pq, soundfile as sf, numpy as np
+          T = os.environ["RUNNER_TEMP"]
+          tree = json.load(urllib.request.urlopen("https://huggingface.co/api/datasets/ylacombe/expresso/tree/main/data"))
+          files = [f["path"] for f in tree if f["path"].endswith(".parquet")]
+          print(files)
+          want = {"default": None, "happy": None, "whisper": None, "sad": None, "laughing": None}
+          spk = "${{ inputs.speaker }}"
+          for path in files:
+              if all(want.values()): break
+              raw = urllib.request.urlopen(f"https://huggingface.co/datasets/ylacombe/expresso/resolve/main/{path}").read()
+              t = pq.read_table(io.BytesIO(raw))
+              cols = t.column_names
+              if path == files[0]: print(cols)
+              rows = t.to_pylist()
+              for r in rows:
+                  style = r.get("style"); sid = r.get("speaker_id")
+                  if sid != spk or style not in want or want[style]: continue
+                  a = r["audio"]; data, sr = sf.read(io.BytesIO(a["bytes"]))
+                  dur = len(data) / sr
+                  if 4 <= dur <= 10 and len(r.get("text", "")) > 20:
+                      sf.write(f"{T}/ref_{style}.wav", data.astype(np.float32), sr)
+                      open(f"{T}/ref_{style}.txt", "w").write(r["text"])
+                      want[style] = True
+                      print("ref", style, round(dur, 1), "s:", r["text"])
+          PY
+          ls -la $RUNNER_TEMP/ref_* || true
+      - name: Generate
+        run: |
+          mkdir -p voice_samples
+          python3 - <<'PY'
+          import glob, os, time, json
+          import numpy as np, soundfile as sf, sherpa_onnx as so
+          T = os.environ["RUNNER_TEMP"]
+          lines = {
+              "normal": "Hey you... I was just thinking about you, you know? So tell me, how was your day?",
+              "happy": "Oh my god, no way! Haha, you actually did that? I'm so proud of you, seriously!",
+              "whisper": "Mmm... come closer. I've been waiting for you all night... don't make me wait any longer.",
+              "sad": "I missed you today... you didn't text me at all, and I kept checking my phone.",
+          }
+          ref_for = {"normal": "default", "happy": "happy", "whisper": "whisper", "sad": "sad"}
+          report = []
+          def find(root, *pats):
+              for p in pats:
+                  g = sorted(glob.glob(os.path.join(root, "**", p), recursive=True))
+                  if g: return g[0]
+              return ""
+          def save(name, audio, sr, secs):
+              out = f"voice_samples/{name}.wav"
+              sf.write(out, np.asarray(audio, dtype=np.float32), sr)
+              dur = len(audio) / sr
+              report.append(f"{name}: {dur:.1f}s audio made in {secs:.1f}s (x{secs/dur:.2f} realtime)")
+              print(report[-1])
+
+          # 1) Kokoro (current app voice)
+          k = glob.glob(f"{T}/kokoro-int8-multi-lang-v1_0")[0]
+          cfg = so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(kokoro=so.OfflineTtsKokoroModelConfig(
+              model=f"{k}/model.int8.onnx", voices=f"{k}/voices.bin", tokens=f"{k}/tokens.txt",
+              data_dir=f"{k}/espeak-ng-data", dict_dir=f"{k}/dict", lexicon=f"{k}/lexicon-us-en.txt", lang="en-us"),
+              num_threads=4), max_num_sentences=1)
+          tts = so.OfflineTts(cfg)
+          for key, text in lines.items():
+              t0 = time.time(); a = tts.generate(text, sid=3, speed=1.0)   # af_heart
+              save(f"1_kokoro_{key}", a.samples, a.sample_rate, time.time() - t0)
+
+          def cloned(engine, make_cfg):
+              try:
+                  tts = so.OfflineTts(make_cfg())
+              except Exception as e:
+                  print(engine, "FAILED to load:", e); return
+              for key, text in lines.items():
+                  ref = f"{T}/ref_{ref_for[key]}.wav"
+                  if not os.path.exists(ref): ref = f"{T}/ref_default.wav"
+                  if not os.path.exists(ref): print("no reference audio"); return
+                  data, sr = sf.read(ref)
+                  if data.ndim > 1: data = data.mean(axis=1)
+                  rt = open(ref.replace(".wav", ".txt")).read()
+                  gc = so.GenerationConfig()
+                  gc.reference_audio = data.astype(np.float32).tolist(); gc.reference_sample_rate = sr
+                  gc.reference_text = rt; gc.num_steps = 6; gc.speed = 1.0
+                  try:
+                      t0 = time.time(); a = tts.generate(text, gc)
+                      save(f"{engine}_{key}", a.samples, a.sample_rate, time.time() - t0)
+                  except Exception as e:
+                      print(engine, key, "FAILED:", e)
+
+          p = glob.glob(f"{T}/sherpa-onnx-pocket-tts-int8-*")[0]
+          print("pocket files:", os.listdir(p))
+          cloned("2_pocket", lambda: so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(pocket=so.OfflineTtsPocketModelConfig(
+              lm_flow=find(p, "lm_flow*.onnx"), lm_main=find(p, "lm_main*.onnx"), encoder=find(p, "encoder*.onnx"),
+              decoder=find(p, "decoder*.onnx"), text_conditioner=find(p, "text_conditioner*.onnx"),
+              vocab_json=find(p, "vocab*.json"), token_scores_json=find(p, "token_scores*.json")), num_threads=4)))
+
+          z = glob.glob(f"{T}/sherpa-onnx-zipvoice-distill-int8-*")[0]
+          print("zipvoice files:", os.listdir(z))
+          cloned("3_zipvoice", lambda: so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(zipvoice=so.OfflineTtsZipVoiceModelConfig(
+              tokens=find(z, "tokens.txt"), encoder=find(z, "encoder*.onnx"), decoder=find(z, "decoder*.onnx"),
+              vocoder=find(z, "vocos*.onnx", "*vocoder*.onnx"), data_dir=find(z, "espeak-ng-data") or os.path.join(z, "espeak-ng-data"),
+              lexicon=find(z, "lexicon.txt")), num_threads=4)))
+          for f in glob.glob(f"{T}/ref_*.wav"):
+              os.system(f"cp {f} voice_samples/0_reference_{os.path.basename(f)[4:]}")
+          open("voice_samples/README.md", "w").write("# Voice samples\n\n1 = Kokoro (current app voice), 2 = Pocket TTS, 3 = ZipVoice (both copy the emotion of the 0_reference clips).\n\nSpeed on ARM64 server (phone is ~3x slower):\n\n" + "\n".join("- " + r for r in report) + "\n")
+          PY
+      - name: Commit samples
+        run: |
+          git config user.name "velvet-bot"; git config user.email "velvet-bot@users.noreply.github.com"
+          git add voice_samples
+          git commit -m "Voice samples" || exit 0
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
