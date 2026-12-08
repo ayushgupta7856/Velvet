@@ -60,7 +60,7 @@ jobs:
         with: { name: refs, path: refs }
       - name: Install ${{ matrix.engine }}
         run: |
-          sudo apt-get install -y -q espeak-ng > /dev/null
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q espeak-ng > /dev/null
           P="python3 -m pip install -q --break-system-packages"
           $P soundfile numpy
           cd $RUNNER_TEMP
