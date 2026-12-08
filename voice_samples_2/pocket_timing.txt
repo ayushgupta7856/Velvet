@@ -1,0 +1,5 @@
+pocket_normal: 4.2s audio in 1.4s (x0.33 realtime on server; phone ~x1.0)
+pocket_happy: 4.7s audio in 2.0s (x0.42 realtime on server; phone ~x1.2)
+pocket_laugh: 5.2s audio in 1.7s (x0.34 realtime on server; phone ~x1.0)
+pocket_whisper: 8.8s audio in 5.2s (x0.60 realtime on server; phone ~x1.8)
+pocket_sad: 3.9s audio in 1.8s (x0.47 realtime on server; phone ~x1.4)
