@@ -1,0 +1,5 @@
+zipvoice_normal: 3.1s audio in 5.1s (x1.62 realtime on server; phone ~x4.9)
+zipvoice_happy: 5.1s audio in 6.1s (x1.19 realtime on server; phone ~x3.6)
+zipvoice_laugh: 5.0s audio in 6.9s (x1.40 realtime on server; phone ~x4.2)
+zipvoice_whisper: 4.4s audio in 6.5s (x1.46 realtime on server; phone ~x4.4)
+zipvoice_sad: 3.5s audio in 3.4s (x0.98 realtime on server; phone ~x2.9)
