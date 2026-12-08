@@ -79,12 +79,118 @@ class VoiceEngine @Inject constructor(
     private val mutex = Mutex()
     private var english: OfflineTts? = null
     private var hindi: OfflineTts? = null
+    private var pocket: OfflineTts? = null
 
     val voiceDir: File get() = File(context.filesDir, "voice").apply { mkdirs() }
 
-    fun isInstalled(): Boolean = models.catalog.voice?.let { models.isInstalled(it) } ?: false
+    fun isInstalled(): Boolean = (models.catalog.voice?.let { models.isInstalled(it) } ?: false) ||
+        File(File(models.modelsDir, "voice-kokoro"), ".complete").exists()
 
-    private fun modelDir(): File? = models.catalog.voice?.let { models.dirFor(it) }?.takeIf { File(it, ".complete").exists() }
+    /** Pocket TTS (expressive, copies the emotion of a reference clip). */
+    private fun pocketDir(): File? = models.catalog.voice?.let { models.dirFor(it) }?.takeIf { File(it, ".complete").exists() }
+
+    /** Older Kokoro install (kept only to read Hindi written in Devanagari). */
+    private fun modelDir(): File? = File(models.modelsDir, "voice-kokoro").takeIf { File(it, ".complete").exists() }
+
+    /** True when Hindi should be written in Devanagari for the voice (only the old Kokoro voice can read it). */
+    fun wantsDevanagari(): Boolean = pocketDir() == null && modelDir() != null
+
+    private fun findIn(d: File, prefix: String): String =
+        d.walkTopDown().filter { it.isFile && it.name.startsWith(prefix) }.sortedBy { it.name.length }.firstOrNull()?.absolutePath ?: ""
+
+    private fun createPocket(): OfflineTts {
+        val d = pocketDir() ?: error("Voice model not installed")
+        val cfg = OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                pocket = com.k2fsa.sherpa.onnx.OfflineTtsPocketModelConfig(
+                    lmFlow = findIn(d, "lm_flow"), lmMain = findIn(d, "lm_main"), encoder = findIn(d, "encoder"),
+                    decoder = findIn(d, "decoder"), textConditioner = findIn(d, "text_conditioner"),
+                    vocabJson = findIn(d, "vocab"), tokenScoresJson = findIn(d, "token_scores"),
+                ),
+                numThreads = if (Runtime.getRuntime().availableProcessors() >= 8) 4 else 2,
+            ),
+        )
+        return OfflineTts(null, cfg)
+    }
+
+    /** Reference recording for a style: two speakers, so characters don't all sound the same. */
+    private fun reference(p: Persona, style: VoiceStyle, text: String): Pair<FloatArray, Int>? {
+        val speaker = if ((p.id.hashCode() and 1) == 0) "ex04" else "ex02"
+        val refStyle = when {
+            Regex("(?i)\\b(haha+|hehe+|lol|lmao)\\b").containsMatchIn(text) && style != VoiceStyle.SAD -> "laughing"
+            style == VoiceStyle.HAPPY -> "happy"
+            style == VoiceStyle.SAD -> "sad"
+            style == VoiceStyle.SEDUCTIVE || style == VoiceStyle.WHISPER || style == VoiceStyle.DIRTY -> "whisper"
+            else -> "default"
+        }
+        for (name in listOf("${speaker}_$refStyle", "ex04_$refStyle", "${speaker}_default", "ex04_default")) {
+            val r = runCatching { context.assets.open("voice_refs/$name.wav").use { readWav(it.readBytes()) } }.getOrNull()
+            if (r != null) return r
+        }
+        return null
+    }
+
+    /** 16-bit PCM WAV → floats + sample rate. */
+    private fun readWav(b: ByteArray): Pair<FloatArray, Int> {
+        val bb = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var pos = 12
+        var rate = 24000; var channels = 1
+        while (pos + 8 <= b.size) {
+            val id = String(b, pos, 4); val len = bb.getInt(pos + 4)
+            if (id == "fmt ") { channels = bb.getShort(pos + 10).toInt(); rate = bb.getInt(pos + 12) }
+            if (id == "data") {
+                val n = len / 2 / channels
+                val out = FloatArray(n) { i -> bb.getShort(pos + 8 + i * 2 * channels) / 32768f }
+                return out to rate
+            }
+            pos += 8 + len + (len and 1)
+        }
+        error("bad wav")
+    }
+
+    /** Per-character pitch: a small resample makes each girl sound a bit different. */
+    private fun pitchFactor(p: Persona): Float = 0.95f + ((p.id.hashCode() ushr 3) % 11) / 100f   // 0.95..1.05
+
+    private fun resample(a: FloatArray, factor: Float): FloatArray {
+        if (kotlin.math.abs(factor - 1f) < 0.005f) return a
+        val n = (a.size / factor).toInt()
+        return FloatArray(n) { i ->
+            val x = i * factor; val j = x.toInt(); val f = x - j
+            val s0 = a.getOrElse(j) { 0f }; val s1 = a.getOrElse(j + 1) { s0 }
+            s0 + (s1 - s0) * f
+        }
+    }
+
+    private fun speakPocket(p: Persona, text: String, style: VoiceStyle, fileName: String): VoiceClip {
+        val tts = pocket ?: createPocket().also { pocket = it }
+        val rate = tts.sampleRate()
+        val spoken = spokenText(text, style)
+        val pitch = pitchFactor(p)
+        val ref = reference(p, style, spoken)
+        // Long notes are made a few sentences at a time with a natural breath in between.
+        val chunks = ArrayList<String>()
+        val sb = StringBuilder()
+        for (s in Regex("(?<=[.!?…])\\s+").split(spoken)) {
+            if (sb.length + s.length > 220 && sb.isNotEmpty()) { chunks += sb.toString(); sb.clear() }
+            if (sb.isNotEmpty()) sb.append(' ')
+            sb.append(s)
+        }
+        if (sb.isNotEmpty()) chunks += sb.toString()
+        val out = ArrayList<FloatArray>()
+        chunks.forEachIndexed { i, c ->
+            val gc = com.k2fsa.sherpa.onnx.GenerationConfig(
+                speed = (style.speed * p.voiceSpeed / pitch).coerceIn(0.7f, 1.3f),
+                referenceAudio = ref?.first, referenceSampleRate = ref?.second ?: 0,
+            )
+            val audio = tts.generateWithConfig(c, gc).samples
+            out.add(resample(trimSilence(audio), pitch))
+            if (i < chunks.lastIndex) out.add(breath(rate, style.gapMs.random(), style))
+        }
+        val all = concat(out)
+        val f = File(voiceDir, fileName)
+        writeWav(f, all, rate)
+        return VoiceClip(f.absolutePath, all.size * 1000L / rate)
+    }
 
     private fun create(lang: String): OfflineTts {
         val d = modelDir() ?: error("Voice model not installed")
@@ -113,6 +219,9 @@ class VoiceEngine @Inject constructor(
     suspend fun speak(p: Persona, text: String, style: VoiceStyle, fileName: String): VoiceClip = mutex.withLock {
         withContext(dispatcher) {
             val devanagari = text.any { it in 'ऀ'..'ॿ' }
+            if (pocketDir() != null && !(devanagari && modelDir() != null)) {
+                return@withContext speakPocket(p, text.filterNot { it in 'ऀ'..'ॿ' }.ifBlank { text }, style, fileName)
+            }
             val tts = if (devanagari) (hindi ?: create("hi").also { hindi = it }) else (english ?: create("en-us").also { english = it })
             val sid = if (devanagari) speakerId(p.hindiVoice.ifBlank { "hf_alpha" }) else speakerId(bestVoice(p.voice))
             val rate = tts.sampleRate()
@@ -135,6 +244,7 @@ class VoiceEngine @Inject constructor(
     }
 
     fun release() {
+        pocket?.release(); pocket = null
         english?.release(); english = null
         hindi?.release(); hindi = null
     }

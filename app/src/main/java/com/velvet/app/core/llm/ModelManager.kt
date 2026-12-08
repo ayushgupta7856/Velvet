@@ -66,6 +66,11 @@ class ModelManager @Inject constructor(
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         context.registerComponentCallbacks(this)
         scope.launch { upgradeOldChatModel() }
+        scope.launch {
+            // Had the old Kokoro voice: fetch the new expressive Pocket voice in the background.
+            val v = catalog.voice ?: return@launch
+            if (File(File(modelsDir, "voice-kokoro"), ".complete").exists() && !isInstalled(v)) startDownload(v, settings.current().wifiOnly)
+        }
     }
 
     /** Shown on the home screen while an older model file is being replaced by a faster one. */

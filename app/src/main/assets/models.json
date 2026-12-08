@@ -52,16 +52,16 @@
   "voice": {
     "id": "voice",
     "tier": "Voice",
-    "title": "Voice model (Kokoro, 54 voices incl. Hindi, ~130 MB)",
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
-    "file_name": "voice-kokoro-v1_0.tar.bz2",
-    "size_bytes": 132353410,
+    "title": "Voice model (Pocket TTS, expressive voices with emotions, ~100 MB)",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2",
+    "file_name": "voice-pocket-int8.tar.bz2",
+    "size_bytes": 98300000,
     "sha256": "",
     "context_length": 0,
     "min_ram_gb": 2,
-    "license": "Apache-2.0",
+    "license": "CC-BY-4.0 (Kyutai Pocket TTS); reference clips: Expresso CC BY-NC 4.0",
     "archive": "tar.bz2",
-    "dir_name": "voice-kokoro"
+    "dir_name": "voice-pocket"
   },
   "image": {
     "id": "image",

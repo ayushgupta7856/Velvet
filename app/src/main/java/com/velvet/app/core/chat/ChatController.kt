@@ -270,7 +270,7 @@ class ChatController @Inject constructor(
             "Your reply will be sent as a VOICE NOTE: write ONLY the exact words you say out loud, nothing else — " +
                 "no descriptions of what you do or feel, no *actions*, no emojis. Sound like a real woman talking: " +
                 "natural, with small fillers (umm, hmm, haha) and pauses written as \"...\" where they fit. ${it.instruction} " +
-                "1-4 sentences. If you speak Hindi or Hinglish, write it in Devanagari script."
+                "1-4 sentences. " + (if (voice.wantsDevanagari()) "If you speak Hindi or Hinglish, write it in Devanagari script." else "Write Hindi/Hinglish in Latin letters.")
         }
         if (voiceNote != null) set(cid) { it.copy(activity = "recording a voice note…") }
         val history = generator.window(cid)
