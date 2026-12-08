@@ -1,0 +1,5 @@
+chatterbox_normal: 4.3s audio in 44.2s (x10.23 realtime on server; phone ~x30.7)
+chatterbox_happy: 6.9s audio in 50.9s (x7.36 realtime on server; phone ~x22.1)
+chatterbox_laugh: 5.3s audio in 45.5s (x8.52 realtime on server; phone ~x25.6)
+chatterbox_whisper: 5.5s audio in 46.7s (x8.49 realtime on server; phone ~x25.5)
+chatterbox_sad: 5.1s audio in 41.1s (x8.05 realtime on server; phone ~x24.2)
