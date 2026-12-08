@@ -3,26 +3,26 @@
     {
       "id": "lite",
       "tier": "Lite",
-      "title": "Lite · 2B uncensored (4–6 GB RAM)",
-      "url": "https://huggingface.co/mradermacher/Huihui-Qwen3.5-2B-abliterated-i1-GGUF/resolve/main/Huihui-Qwen3.5-2B-abliterated.i1-Q4_0.gguf",
-      "file_name": "chat-lite-q4_0.gguf",
-      "size_bytes": 1204847328,
-      "sha256": "b044ec56852762ecc820d98cd6f142f0461e177a813df45115c81e681328a865",
+      "title": "Lite · Llama 3.2 3B uncensored (4–6 GB RAM)",
+      "url": "https://huggingface.co/RichardErkhov/huihui-ai_-_Llama-3.2-3B-Instruct-abliterated-gguf/resolve/main/Llama-3.2-3B-Instruct-abliterated.Q4_0.gguf",
+      "file_name": "chat-lite-llama32-3b-q4_0.gguf",
+      "size_bytes": 2138816992,
+      "sha256": "1a77c789e9c09d059b0270175f71c8995924c02b397297ff717b090e341eb6b2",
       "context_length": 4096,
       "min_ram_gb": 4,
-      "license": "Apache-2.0 (Qwen3.5, abliterated by huihui-ai)"
+      "license": "Llama 3.2 Community License (abliterated by huihui-ai)"
     },
     {
       "id": "standard",
       "tier": "Standard",
-      "title": "Standard · 4B uncensored (8 GB RAM)",
-      "url": "https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF/resolve/main/Huihui-Qwen3.5-4B-abliterated.i1-Q4_0.gguf",
-      "file_name": "chat-standard-q4_0.gguf",
-      "size_bytes": 2549798464,
-      "sha256": "5816c76daaa47ae1e94e7b4178472ae4d2a5eddb2d702b3f76271c3f46aa1a5f",
+      "title": "Standard · Gemma 3 4B uncensored (6–8 GB RAM)",
+      "url": "https://huggingface.co/bartowski/mlabonne_gemma-3-4b-it-abliterated-GGUF/resolve/main/mlabonne_gemma-3-4b-it-abliterated-Q4_0.gguf",
+      "file_name": "chat-standard-gemma3-4b-q4_0.gguf",
+      "size_bytes": 2370065824,
+      "sha256": "ef36d8d18a5a6d25aba85ecf60b7be07a5cd80d884e8296e1c55a777bea806d2",
       "context_length": 6144,
       "min_ram_gb": 7,
-      "license": "Apache-2.0 (Qwen3.5, abliterated by huihui-ai)"
+      "license": "Gemma Terms of Use (abliterated by mlabonne)"
     },
     {
       "id": "pro",

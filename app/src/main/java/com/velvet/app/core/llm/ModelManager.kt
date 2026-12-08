@@ -78,11 +78,12 @@ class ModelManager @Inject constructor(
      */
     private suspend fun upgradeOldChatModel() {
         val s = settings.current()
-        if (!s.modelPath.endsWith("-q4_k_m.gguf")) return
+        // Only built-in tiers whose file was replaced by a newer/better one (not imported models).
+        if (!File(s.modelPath).name.startsWith("chat-")) return
         val spec = spec(s.modelTier) ?: return
         if (fileFor(spec).absolutePath == s.modelPath) return
         if (!isInstalled(spec)) {
-            upgradeStatus.value = "Downloading a faster version of your AI model (${spec.sizeBytes / 1_048_576} MB). Chat keeps working meanwhile."
+            upgradeStatus.value = "Downloading the improved AI model (${spec.sizeBytes / 1_048_576} MB). Chat keeps working meanwhile."
             startDownload(spec, s.wifiOnly)
             val done = progress(spec).first { it != null && it.state.isFinished }
             if (done?.state != WorkInfo.State.SUCCEEDED) { upgradeStatus.value = null; return }
@@ -91,7 +92,7 @@ class ModelManager @Inject constructor(
         activate(spec)
         old.delete()
         File(context.filesDir, "chatstate").deleteRecursively()
-        upgradeStatus.value = "Your AI model was upgraded to the faster version ✓"
+        upgradeStatus.value = "Your AI model was upgraded ✓"
     }
 
     fun spec(id: String): ModelSpec? = (catalog.chat + listOfNotNull(catalog.embedding, catalog.voice, catalog.image, catalog.imageLora)).firstOrNull { it.id == id }

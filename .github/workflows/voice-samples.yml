@@ -33,14 +33,18 @@ jobs:
           import json, os, urllib.request, io
           import pyarrow.parquet as pq, soundfile as sf, numpy as np
           T = os.environ["RUNNER_TEMP"]
-          tree = json.load(urllib.request.urlopen("https://huggingface.co/api/datasets/ylacombe/expresso/tree/main/data"))
+          tree = json.load(urllib.request.urlopen("https://huggingface.co/api/datasets/ylacombe/expresso/tree/main?recursive=1"))
           files = [f["path"] for f in tree if f["path"].endswith(".parquet")]
+          if not files:
+              tree = json.load(urllib.request.urlopen("https://huggingface.co/api/datasets/ylacombe/expresso/tree/refs%2Fconvert%2Fparquet?recursive=1"))
+              files = ["refs%2Fconvert%2Fparquet/" + f["path"] for f in tree if f["path"].endswith(".parquet")]
           print(files)
           want = {"default": None, "happy": None, "whisper": None, "sad": None, "laughing": None}
           spk = "${{ inputs.speaker }}"
           for path in files:
               if all(want.values()): break
-              raw = urllib.request.urlopen(f"https://huggingface.co/datasets/ylacombe/expresso/resolve/main/{path}").read()
+              url = (f"https://huggingface.co/datasets/ylacombe/expresso/resolve/{path}" if path.startswith("refs") else f"https://huggingface.co/datasets/ylacombe/expresso/resolve/main/{path}")
+              raw = urllib.request.urlopen(url.replace("refs%2Fconvert%2Fparquet/", "refs%2Fconvert%2Fparquet/", 1)).read()
               t = pq.read_table(io.BytesIO(raw))
               cols = t.column_names
               if path == files[0]: print(cols)

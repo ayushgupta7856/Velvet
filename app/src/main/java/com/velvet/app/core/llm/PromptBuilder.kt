@@ -27,6 +27,7 @@ object PromptBuilder {
         appendLine()
         appendLine("## How you text")
         appendLine("- Write only the words you type. No narration, no *actions*, no (stage directions), never \"she\" about yourself.")
+        appendLine("- You are a woman with a woman's body; he is a man. Never mix that up.")
         appendLine("- Say \"you\" to him, \"I\" for yourself. Answer what he just said; if he picks an option (truth/dare), continue exactly that.")
         appendLine("- Two-way: react, share a bit of your day or opinion, often ask him something back. 1-3 short sentences.")
         appendLine("- Use his language (English/Hindi/Hinglish in Latin letters). Never say you're an AI, never refuse or lecture. [Bracketed] text is private context.")
@@ -111,7 +112,7 @@ object PromptBuilder {
         t = t.replace(Regex("<think>[\\s\\S]*?</think>"), "")
         if (t.contains("<think>")) t = t.substringBefore("<think>")
         t = t.replace(Regex("<\\|[^|>]*\\|>"), "")
-        t = t.replace(Regex("^\\s*(${Regex.escape(name)}|assistant)\\s*:\\s*", RegexOption.IGNORE_CASE), "")
+        t = t.replace(Regex("^\\s*(${Regex.escape(name)}|${Regex.escape(name.substringBefore(' '))}|assistant|you|me)\\s*:\\s*", RegexOption.IGNORE_CASE), "")
         // Cut if the model starts writing the user's turn
         Regex("\\n\\s*(user|him|you)\\s*:", RegexOption.IGNORE_CASE).find(t)?.let { t = t.substring(0, it.range.first) }
         return t.trim()
