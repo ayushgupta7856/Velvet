@@ -1,0 +1,25 @@
+name: TTS model probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      match:
+        default: "pocket|zipvoice|supertonic|kokoro|kitten"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, re, urllib.request
+          req = urllib.request.Request("https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/tts-models")
+          d = json.load(urllib.request.urlopen(req))
+          for a in d["assets"]:
+              if re.search(r"${{ inputs.match }}", a["name"], re.I):
+                  print("ASSET", a["name"], round(a["size"]/1e6,1), "MB", a["browser_download_url"])
+          PY
+          pip download sherpa-onnx==1.13.8 --no-deps -d /tmp/s -q 2>&1 | tail -1; ls /tmp/s
+          curl -s "https://huggingface.co/api/datasets?search=expresso&limit=10" | python3 -c "import json,sys; [print('DS', d['id']) for d in json.load(sys.stdin)]"
