@@ -14,6 +14,12 @@ on:
         default: "1"
       threads:
         default: "4"
+      script:
+        description: "--long (speed) or --quality (topic + adult test chat)"
+        default: "--long"
+      quant:
+        description: "Preferred quant in file name"
+        default: "q4_k_m"
 
 jobs:
   plan:
@@ -38,7 +44,8 @@ jobs:
                       files = [s["rfilename"] for s in json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{rid}"))["siblings"]]
                   except Exception as e:
                       continue
-                  q4 = [f for f in files if f.lower().endswith(".gguf") and "q4_k_m" in f.lower() and "mmproj" not in f.lower()]
+                  q4 = [f for f in files if f.lower().endswith(".gguf") and "${{ inputs.quant }}" in f.lower() and "mmproj" not in f.lower()]
+                  if not q4: q4 = [f for f in files if f.lower().endswith(".gguf") and "q4_k_m" in f.lower() and "mmproj" not in f.lower()]
                   print(q, "->", rid, q4[:2])
                   if q4:
                       picks.append({"name": rid.split("/")[-1][:60], "repo": rid, "file": q4[0]})
@@ -71,8 +78,8 @@ jobs:
           sha256sum $RUNNER_TEMP/model.gguf
       - name: Run chat (long first prompt like the app)
         run: |
-          python3 tools/bench/make_script.py app/src/main/assets/characters/emily.json --long > script.txt
-          $RUNNER_TEMP/b/bench $RUNNER_TEMP/model.gguf 4096 ${{ inputs.threads }} script.txt 120 2>/dev/null | tee result.txt
+          python3 tools/bench/make_script.py app/src/main/assets/characters/emily.json ${{ inputs.script }} > script.txt
+          $RUNNER_TEMP/b/bench $RUNNER_TEMP/model.gguf 4096 ${{ inputs.threads }} script.txt 140 2>/dev/null | tee result.txt
           echo "### ${{ matrix.repo }} / ${{ matrix.file }}" >> $GITHUB_STEP_SUMMARY
           grep -E "TURN|load:|system prompt" result.txt | cut -c1-220 >> $GITHUB_STEP_SUMMARY
-          grep -A2 "TURN" result.txt | head -40
+          grep -E "TURN|user:|reply:" result.txt | head -60
