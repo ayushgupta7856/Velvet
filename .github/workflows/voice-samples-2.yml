@@ -1,0 +1,166 @@
+name: Voice samples 2 (more expressive engines)
+
+# Same 5 lines with several voice-cloning TTS engines, each copying the emotion of a real
+# recorded reference clip (Expresso dataset, CC BY-NC 4.0). Each engine runs in its own job on
+# ARM64 (phone-like CPU, a phone is ~3x slower) and commits WAVs + timing to voice_samples_2/.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pick expressive reference clips (longer, from improvised conversations when available)
+        run: |
+          python3 -m pip install -q --break-system-packages pyarrow soundfile numpy
+          python3 - <<'PY'
+          import json, os, io, urllib.request
+          import pyarrow.parquet as pq, soundfile as sf, numpy as np
+          tree = json.load(urllib.request.urlopen("https://huggingface.co/api/datasets/ylacombe/expresso/tree/main?recursive=1"))
+          files = [f["path"] for f in tree if f["path"].endswith(".parquet")]
+          want = {s: None for s in ["default", "happy", "whisper", "sad", "laughing"]}
+          best = {}
+          for path in files:
+              raw = urllib.request.urlopen(f"https://huggingface.co/datasets/ylacombe/expresso/resolve/main/{path}").read()
+              for r in pq.read_table(io.BytesIO(raw)).to_pylist():
+                  if r.get("speaker_id") not in ("ex04", "ex02") or r.get("style") not in want: continue
+                  data, sr = sf.read(io.BytesIO(r["audio"]["bytes"]))
+                  dur = len(data) / sr
+                  text = r.get("text", "")
+                  # prefer 7-12 s clips with natural sentences (no number-reading), speaker ex04 first
+                  if not (6 <= dur <= 12) or any(ch.isdigit() for ch in text) or "timer" in text: continue
+                  score = (r["speaker_id"] == "ex04") * 10 + min(dur, 10)
+                  if r["style"] not in best or score > best[r["style"]][0]:
+                      best[r["style"]] = (score, data, sr, text)
+              if len(best) == len(want) and all(v[0] > 15 for v in best.values()): break
+          os.makedirs("refs", exist_ok=True)
+          for s, (sc, data, sr, text) in best.items():
+              if data.ndim > 1: data = data.mean(axis=1)
+              sf.write(f"refs/{s}.wav", data.astype(np.float32), sr)
+              open(f"refs/{s}.txt", "w").write(text)
+              print(s, round(len(data) / sr, 1), "s:", text)
+          PY
+      - uses: actions/upload-artifact@v4
+        with: { name: refs, path: refs }
+
+  engine:
+    needs: refs
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [pocket, zipvoice, chatterbox, neutts]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: refs, path: refs }
+      - name: Install ${{ matrix.engine }}
+        run: |
+          sudo apt-get install -y -q espeak-ng > /dev/null
+          P="python3 -m pip install -q --break-system-packages"
+          $P soundfile numpy
+          cd $RUNNER_TEMP
+          case "${{ matrix.engine }}" in
+            pocket) $P sherpa-onnx==1.13.8
+              curl -sfL https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2 | tar xj ;;
+            zipvoice) $P sherpa-onnx==1.13.8
+              curl -sfL https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-zipvoice-distill-int8-zh-en-emilia.tar.bz2 | tar xj
+              curl -sfLO https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos_24khz.onnx || true
+              python3 -c "import sherpa_onnx as s; print([n for n in dir(s) if 'ip' in n.lower() and 'oice' in n.lower()])" ;;
+            chatterbox) $P torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+              $P chatterbox-tts ;;
+            neutts) sudo apt-get install -y -q cmake build-essential > /dev/null
+              git clone -q --depth 1 https://github.com/neuphonic/neutts-air.git neutts
+              $P -r neutts/requirements.txt || true
+              $P llama-cpp-python torch --extra-index-url https://download.pytorch.org/whl/cpu ;;
+          esac
+      - name: Generate
+        run: |
+          mkdir -p voice_samples_2
+          ENGINE=${{ matrix.engine }} python3 - <<'PY'
+          import glob, os, sys, time, json
+          import numpy as np, soundfile as sf
+          T = os.environ["RUNNER_TEMP"]; E = os.environ["ENGINE"]
+          lines = {
+              "normal": ("default", "Hey you... I was just thinking about you, you know? So tell me, how was your day?"),
+              "happy": ("happy", "Oh my god, no way! Haha, you actually did that? I'm so proud of you, seriously!"),
+              "laugh": ("laughing", "Haha stop it, you're so silly! I literally can't stop laughing right now."),
+              "whisper": ("whisper", "Mmm... come closer. I've been waiting for you all night... don't make me wait any longer."),
+              "sad": ("sad", "I missed you today... you didn't text me at all, and I kept checking my phone."),
+          }
+          report = []
+          def ref(style):
+              p = f"refs/{style}.wav"
+              if not os.path.exists(p): p = "refs/default.wav"
+              d, sr = sf.read(p)
+              return p, d.astype(np.float32), sr, open(p[:-4] + ".txt").read()
+          def save(key, audio, sr, secs):
+              audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+              sf.write(f"voice_samples_2/{E}_{key}.wav", audio, sr)
+              dur = len(audio) / sr
+              report.append(f"{E}_{key}: {dur:.1f}s audio in {secs:.1f}s (x{secs/dur:.2f} realtime on server; phone ~x{3*secs/dur:.1f})")
+              print(report[-1], flush=True)
+          def find(root, *pats):
+              for p in pats:
+                  g = sorted(glob.glob(os.path.join(root, "**", p), recursive=True))
+                  if g: return g[0]
+              return ""
+
+          if E in ("pocket", "zipvoice"):
+              import sherpa_onnx as so
+              if E == "pocket":
+                  p = glob.glob(f"{T}/sherpa-onnx-pocket-tts-int8-*")[0]
+                  mc = so.OfflineTtsModelConfig(pocket=so.OfflineTtsPocketModelConfig(
+                      lm_flow=find(p, "lm_flow*.onnx"), lm_main=find(p, "lm_main*.onnx"), encoder=find(p, "encoder*.onnx"),
+                      decoder=find(p, "decoder*.onnx"), text_conditioner=find(p, "text_conditioner*.onnx"),
+                      vocab_json=find(p, "vocab*.json"), token_scores_json=find(p, "token_scores*.json")), num_threads=4)
+              else:
+                  z = glob.glob(f"{T}/sherpa-onnx-zipvoice-distill-int8-*")[0]
+                  cls = [getattr(so, n) for n in dir(so) if n.lower() == "offlinettszipvoicemodelconfig"][0]
+                  kw = dict(tokens=find(z, "tokens.txt"), encoder=find(z, "encoder*.onnx"), decoder=find(z, "decoder*.onnx"),
+                            vocoder=f"{T}/vocos_24khz.onnx", data_dir=os.path.join(z, "espeak-ng-data"), lexicon=find(z, "lexicon.txt"))
+                  try: zc = cls(**kw)
+                  except TypeError as e:
+                      print("zipvoice args:", cls.__init__.__doc__); raise
+                  mc = so.OfflineTtsModelConfig(num_threads=4); mc.zipvoice = zc
+              tts = so.OfflineTts(so.OfflineTtsConfig(model=mc))
+              for key, (style, text) in lines.items():
+                  _, d, sr, rt = ref(style)
+                  gc = so.GenerationConfig(); gc.reference_audio = d.tolist(); gc.reference_sample_rate = sr
+                  gc.reference_text = rt; gc.num_steps = 8; gc.speed = 1.0
+                  t0 = time.time(); a = tts.generate(text, gc); save(key, a.samples, a.sample_rate, time.time() - t0)
+
+          elif E == "chatterbox":
+              import torch; torch.set_num_threads(4)
+              from chatterbox.tts import ChatterboxTTS
+              m = ChatterboxTTS.from_pretrained(device="cpu")
+              emo = {"normal": 0.5, "happy": 0.8, "laugh": 0.9, "whisper": 0.6, "sad": 0.7}
+              for key, (style, text) in lines.items():
+                  p, _, _, _ = ref(style)
+                  t0 = time.time(); w = m.generate(text, audio_prompt_path=p, exaggeration=emo[key], cfg_weight=0.35)
+                  save(key, w.squeeze().cpu().numpy(), m.sr, time.time() - t0)
+
+          elif E == "neutts":
+              sys.path.insert(0, f"{T}/neutts")
+              from neuttsair.neutts import NeuTTSAir
+              tts = NeuTTSAir(backbone_repo="neuphonic/neutts-air-q4-gguf", backbone_device="cpu",
+                              codec_repo="neuphonic/neucodec", codec_device="cpu")
+              for key, (style, text) in lines.items():
+                  p, _, _, rt = ref(style)
+                  codes = tts.encode_reference(p)
+                  t0 = time.time(); w = tts.infer(text, codes, rt); save(key, w, 24000, time.time() - t0)
+
+          open(f"voice_samples_2/{E}_timing.txt", "w").write("\n".join(report) + "\n")
+          PY
+          cp refs/*.wav voice_samples_2/ 2>/dev/null; for f in voice_samples_2/default.wav voice_samples_2/happy.wav voice_samples_2/whisper.wav voice_samples_2/sad.wav voice_samples_2/laughing.wav; do [ -f $f ] && mv $f voice_samples_2/0_reference_$(basename $f); done; true
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name "velvet-bot"; git config user.email "velvet-bot@users.noreply.github.com"
+          git add voice_samples_2 || exit 0
+          git commit -qm "Voice samples 2: ${{ matrix.engine }}" || exit 0
+          for i in 1 2 3 4 5; do git pull --rebase -q -X theirs && git push -q && break; sleep $((RANDOM % 10 + 3)); done
