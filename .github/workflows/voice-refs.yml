@@ -1,0 +1,49 @@
+name: Voice reference clips for the app
+
+# Picks expressive reference recordings (Expresso dataset, CC BY-NC 4.0; two female speakers,
+# styles default/happy/laughing/whisper/sad) and commits them as 24 kHz mono WAVs to
+# app/src/main/assets/voice_refs/ for Pocket TTS voice cloning in the app.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          python3 -m pip install -q --break-system-packages pyarrow soundfile numpy scipy
+          python3 - <<'PY'
+          import json, os, io, urllib.request
+          import pyarrow.parquet as pq, soundfile as sf, numpy as np
+          from scipy.signal import resample_poly
+          tree = json.load(urllib.request.urlopen("https://huggingface.co/api/datasets/ylacombe/expresso/tree/main?recursive=1"))
+          files = [f["path"] for f in tree if f["path"].endswith(".parquet")]
+          styles = ["default", "happy", "whisper", "sad", "laughing"]
+          best = {}
+          for path in files:
+              raw = urllib.request.urlopen(f"https://huggingface.co/datasets/ylacombe/expresso/resolve/main/{path}").read()
+              for r in pq.read_table(io.BytesIO(raw)).to_pylist():
+                  spk, st = r.get("speaker_id"), r.get("style")
+                  if spk not in ("ex02", "ex04") or st not in styles: continue
+                  data, sr = sf.read(io.BytesIO(r["audio"]["bytes"]))
+                  dur = len(data) / sr; text = r.get("text", "")
+                  if not (6 <= dur <= 11) or any(c.isdigit() for c in text) or "timer" in text: continue
+                  key = (spk, st)
+                  if key not in best or dur > best[key][0]:
+                      best[key] = (dur, data, sr, text)
+          out = "app/src/main/assets/voice_refs"; os.makedirs(out, exist_ok=True)
+          for (spk, st), (dur, data, sr, text) in sorted(best.items()):
+              if data.ndim > 1: data = data.mean(axis=1)
+              if sr != 24000: data = resample_poly(data, 24000, sr)
+              data = data / max(1e-6, np.abs(data).max()) * 0.9
+              sf.write(f"{out}/{spk}_{st}.wav", data.astype(np.float32), 24000, subtype="PCM_16")
+              print(spk, st, round(dur, 1), text)
+          open(f"{out}/LICENSE.txt", "w").write("Reference clips from the Expresso dataset (Meta AI), CC BY-NC 4.0. Non-commercial use only.\n")
+          PY
+          ls -la app/src/main/assets/voice_refs
+          git config user.name "velvet-bot"; git config user.email "velvet-bot@users.noreply.github.com"
+          git add app/src/main/assets/voice_refs && git commit -qm "Voice reference clips" && git push -q || true
