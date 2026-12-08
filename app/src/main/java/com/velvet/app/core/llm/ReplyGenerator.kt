@@ -140,8 +140,9 @@ class ReplyGenerator @Inject constructor(
 
     fun sampling(p: Persona, maxTokens: Int, tempOffset: Float) = SamplingSettings(
         // Small on-device models drift off topic when sampled too hot.
-        temperature = (minOf(p.temperature, 0.9f) + tempOffset).coerceIn(0.2f, 1.2f),
-        minP = 0.08f,
+        temperature = (minOf(p.temperature, 0.8f) + tempOffset).coerceIn(0.2f, 1.2f),
+        topP = 0.9f,
+        minP = 0.1f,
         repeatPenalty = 1.08f,
         maxTokens = maxTokens,
     )
