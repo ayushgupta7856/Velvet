@@ -1,0 +1,96 @@
+name: Sample chats (Lite vs Standard)
+
+# Runs real sample conversations through the app's chat engine and system prompt with the
+# Lite and Standard models, and commits a readable report to docs/SAMPLE_CHATS.md.
+on:
+  workflow_dispatch:
+    inputs:
+      characters:
+        default: "emily sarah raina"
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [lite, standard]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build engine (app code + pinned llama.cpp)
+        run: |
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q ninja-build > /dev/null
+          TAG=$(grep -oE 'llamaCppTag = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          curl -sL https://github.com/ggml-org/llama.cpp/archive/refs/tags/$TAG.tar.gz | tar xz -C $RUNNER_TEMP
+          cmake -S tools/bench -B $RUNNER_TEMP/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_SRC_DIR=$RUNNER_TEMP/llama.cpp-$TAG -DGGML_NATIVE=ON > /dev/null
+          cmake --build $RUNNER_TEMP/b -j4 --target bench > /dev/null
+      - name: Download model
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          s = [m for m in json.load(open("app/src/main/assets/models.json"))["chat"] if m["id"] == "${{ matrix.tier }}"][0]
+          urllib.request.urlretrieve(s["url"], os.environ["RUNNER_TEMP"] + "/model.gguf")
+          open(os.environ["GITHUB_ENV"], "a").write(f"TITLE={s['title']}\n")
+          PY
+      - name: Chats
+        run: |
+          mkdir -p out
+          for c in ${{ inputs.characters }}; do for k in normal adult; do
+            python3 tools/bench/make_chat.py app/src/main/assets/characters/$c.json $k > s.txt
+            $RUNNER_TEMP/b/bench $RUNNER_TEMP/model.gguf 4096 4 s.txt 110 2>/dev/null > out/${{ matrix.tier }}_${c}_$k.txt
+            echo "$c $k done"
+          done; done
+          echo "$TITLE" > out/${{ matrix.tier }}_title.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: "chats-${{ matrix.tier }}", path: out }
+
+  report:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { path: in, merge-multiple: true }
+      - name: Write report
+        run: |
+          python3 - <<'PY'
+          import json, os, re, glob
+          chars = "${{ inputs.characters }}".split()
+          tiers = [t for t in ["lite", "standard"] if os.path.exists(f"in/{t}_title.txt")]
+          title = {t: open(f"in/{t}_title.txt").read().strip() for t in tiers}
+          def turns(path):
+              if not os.path.exists(path): return []
+              txt = open(path, encoding="utf-8", errors="replace").read()
+              out = []
+              for m in re.finditer(r"TURN \d+ \|.*?first token ([0-9.]+) s \| gen (\d+) tok @ ([0-9.]+) tok/s \| total ([0-9.]+) s.*?\n  user: (.*?)\n  reply: (.*?)\n", txt, re.S):
+                  out.append(dict(user=m.group(5).strip(), reply=m.group(6).strip(), total=m.group(4)))
+              return out
+          L = ["# Sample chats — Lite vs Standard", "",
+               "Real replies from the app's chat engine and its exact instructions, run on an ARM64 server (a phone is ~3x slower).",
+               "Each message was answered by both models: **Lite** = " + title.get("lite", "?") + ", **Standard** = " + title.get("standard", "?") + ".",
+               "Replies are shown exactly as generated (the app additionally removes *actions* / narration before showing them).", ""]
+          for c in chars:
+              cj = json.load(open(f"app/src/main/assets/characters/{c}.json"))
+              for kind, label in [("normal", "Everyday chat"), ("adult", "Seductive / adult chat")]:
+                  L += [f"## {cj['name']} ({cj['relationship']}) — {label}", ""]
+                  data = {t: turns(f"in/{t}_{c}_{kind}.txt") for t in tiers}
+                  n = max((len(v) for v in data.values()), default=0)
+                  for i in range(n):
+                      user = next((data[t][i]["user"] for t in tiers if i < len(data[t])), "")
+                      L.append(f"**You:** {user}")
+                      L.append("")
+                      for t in tiers:
+                          if i < len(data[t]):
+                              L.append(f"> **{t.capitalize()}:** {data[t][i]['reply']}  ")
+                      L.append("")
+                  L.append("")
+          os.makedirs("docs", exist_ok=True)
+          open("docs/SAMPLE_CHATS.md", "w", encoding="utf-8").write("\n".join(L))
+          print("\n".join(L)[:3000])
+          PY
+          git config user.name "velvet-bot"; git config user.email "velvet-bot@users.noreply.github.com"
+          git add docs/SAMPLE_CHATS.md && git commit -qm "Sample chats report" && for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done || true
